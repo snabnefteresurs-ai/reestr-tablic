@@ -9,6 +9,8 @@
  *    выдачи Диска и автоматически скрываются из реестра (видны в «Удалённых»).
  *
  * Фильтры:
+ *  - «Все отделы / ОМТС / СДО / …» — вкладки отделов по владельцу таблицы
+ *    (выбор запоминается в браузере отдела);
  *  - «Новые» — таблицы, добавленные с прошлого визита (автоматически);
  *  - «Проблемные» — удалённые и закрытые таблицы (обычно скрыты);
  *  - «Мои фильтры» — правила пользователя (слово, исключения, категория,
@@ -26,7 +28,8 @@
     seen: 'nr-seen-tables',
     seenFresh: 'nr-seen-seeded',
     live: 'nr-live-data',
-    endpoint: 'nr-endpoint'
+    endpoint: 'nr-endpoint',
+    dept: 'nr-active-dept'
   };
 
   function loadJSON(key, fallback) {
@@ -79,12 +82,48 @@
     return 'Прочее';
   }
 
+  /* ==================== вкладки отделов ==================== */
+
+  var DEPARTMENTS = ['ОМТС', 'СДО', 'Спецтехника', 'ОПП', 'ПТО', 'ОТСС'];
+
+  /* Точное соответствие: аккаунт владельца (нижний регистр) -> отдел.
+     Дополняйте по мере необходимости — например 'rom345123': 'ОМТС'.
+     Ключевые слова из DEPT_KEYS ловят и аккаунты вида pto.nefteresurs,
+     omts.nefteresurs и т.п. автоматически. */
+  var OWNER_DEPT = {
+    'pto.nefteresurs': 'ПТО'
+  };
+
+  var DEPT_KEYS = [
+    ['ОМТС', ['омтс', 'omts']],
+    ['СДО', ['сдо', 'sdo']],
+    ['Спецтехника', ['спецтехник', 'спецтех', 'spec']],
+    ['ОПП', ['опп', 'opp']],
+    ['ПТО', ['пто', 'pto']],
+    ['ОТСС', ['отсс', 'otss']]
+  ];
+
+  /* Аккаунт владельца -> отдел ('' если не определён). */
+  function deptOf(d) {
+    var owner = norm(d.owner);
+    if (!owner) return '';
+    if (OWNER_DEPT[owner]) return OWNER_DEPT[owner];
+    for (var i = 0; i < DEPT_KEYS.length; i++) {
+      var keys = DEPT_KEYS[i][1];
+      for (var j = 0; j < keys.length; j++) {
+        if (owner.indexOf(keys[j]) >= 0) return DEPT_KEYS[i][0];
+      }
+    }
+    return '';
+  }
+
   /* ==================== состояние интерфейса ==================== */
 
   var state = {
     query: '',
     category: 'Все',
-    onlyMine: false
+    onlyMine: false,
+    dept: loadJSON(LS.dept, 'Все')
   };
 
   var customFilters = loadJSON(LS.filters, []);
@@ -101,6 +140,7 @@
     search: $('search'),
     onlyMine: $('only-mine'),
     foundCount: $('found-count'),
+    deptChips: $('dept-chips'),
     catChips: $('cat-chips'),
     newChip: $('new-chip'),
     problemsChip: $('problems-chip'),
@@ -234,6 +274,7 @@
       if (onlyProblems) return !isOk(d);
       if (!isOk(d)) return false;               // удалённые скрыты
       if (onlyNew && !matchNew(d)) return false;
+      if (state.dept !== 'Все' && deptOf(d) !== state.dept) return false; // вкладка отдела
       if (state.category !== 'Все' && d.category !== state.category) return false;
       if (state.onlyMine && !d.mine) return false;
       if (q) {
@@ -250,6 +291,24 @@
   }
 
   /* ==================== рендеринг ==================== */
+
+  function renderDeptChips() {
+    var counts = {};
+    data.forEach(function (d) {
+      if (!isOk(d)) return;
+      var dep = deptOf(d);
+      if (dep) counts[dep] = (counts[dep] || 0) + 1;
+    });
+
+    var html = '<button class="chip' + (state.dept === 'Все' ? ' active' : '') + '" data-dept="Все"' +
+      ' title="Таблицы всех отделов">Все отделы</button>';
+    DEPARTMENTS.forEach(function (c) {
+      html += '<button class="chip' + (state.dept === c ? ' active' : '') + '" data-dept="' + esc(c) + '"' +
+        ' title="Таблицы отдела «' + esc(c) + '» — по владельцу">' +
+        esc(c) + '<span class="n">' + (counts[c] || 0) + '</span></button>';
+    });
+    el.deptChips.innerHTML = html;
+  }
 
   function renderCatChips() {
     var counts = categoriesOf(data);
@@ -290,6 +349,7 @@
     var totalDeleted = data.length - okItems.length;
 
     el.foundCount.textContent = items.length;
+    renderDeptChips();
     renderCatChips();
     renderModeChips();
     renderMyChips();
@@ -605,6 +665,16 @@
     var b = e.target.closest('[data-cat]');
     if (!b) return;
     state.category = b.getAttribute('data-cat');
+    renderList();
+  });
+
+  // вкладки отделов: выбор запоминается в браузере — отдел открыл вкладку один раз,
+  // и при следующих заходах видит сразу только свои таблицы
+  el.deptChips.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-dept]');
+    if (!b) return;
+    state.dept = b.getAttribute('data-dept');
+    saveJSON(LS.dept, state.dept);
     renderList();
   });
 

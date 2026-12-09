@@ -171,6 +171,21 @@ body {
   margin-top: 12px;
 }
 
+/* ---------- вкладки отделов ---------- */
+.chips-dept {
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: #F7F8FA;
+  border-radius: 12px;
+}
+.chips-dept .chip { border-color: #DDE3EA; }
+.chips-dept .chip.active {
+  border-color: #2F6FED;
+  background: #2F6FED;
+  color: #fff;
+}
+.chips-dept .chip.active .n { color: rgba(255, 255, 255, .75); }
+
 .chip {
   display: inline-flex;
   align-items: center;
