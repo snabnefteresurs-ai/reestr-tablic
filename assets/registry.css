@@ -204,6 +204,51 @@ body {
   color: #1B1E23;
 }
 
+/* ---------- выпадающий фильтр назначений ---------- */
+.catbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.catbar-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #8B9095;
+}
+.cat-select {
+  padding: 7px 10px;
+  border: 1px solid #E8E9EB;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 14px;
+  color: #1B1E23;
+  max-width: 280px;
+}
+.cat-select:focus { outline: none; border-color: #FFC712; }
+.chip.chip-del {
+  border-color: #D9B8B8;
+  color: #8A3A3A;
+  background: #FDF3F3;
+  padding: 0 10px;
+}
+.chip.chip-del:hover { background: #C0392B; border-color: #C0392B; color: #fff; }
+
+/* отдел на карточке таблицы */
+.pill[data-setdept] {
+  cursor: pointer;
+  margin-left: 4px;
+  color: #2F6FED;
+  border-color: #C9D8F8;
+  background: #F2F6FE;
+  transition: border-color .15s;
+}
+.pill[data-setdept]:hover { border-color: #2F6FED; }
+.tc-cat { line-height: 2; }
+
 .chip {
   display: inline-flex;
   align-items: center;
@@ -527,6 +572,34 @@ a:hover .tc-title {
 }
 
 .chip.chip-problem.active .n { color: rgba(255, 255, 255, .8); }
+
+/* ---------- скрытие таблиц из реестра ---------- */
+.hide-btn {
+  display: block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid #E8E9EB;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 11px;
+  color: #8B9095;
+  cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.hide-btn:hover { border-color: #C0392B; color: #C0392B; }
+
+.restore-btn {
+  display: block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid #1FA97A;
+  border-radius: 999px;
+  background: #E9F9F2;
+  font-size: 11px;
+  color: #0E7A56;
+  cursor: pointer;
+}
+.restore-btn:hover { background: #1FA97A; color: #fff; }
 
 .badge-problem {
   display: inline-block;

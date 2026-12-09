@@ -31,7 +31,10 @@
     endpoint: 'nr-endpoint',
     dept: 'nr-active-dept',
     customCats: 'nr-categories',
-    catOverrides: 'nr-cat-overrides'
+    catOverrides: 'nr-cat-overrides',
+    customDepts: 'nr-departments',
+    deptOverrides: 'nr-dept-overrides',
+    hidden: 'nr-hidden-tables'
   };
 
   function loadJSON(key, fallback) {
@@ -56,6 +59,12 @@
   var customCats = loadJSON(LS.customCats, []);
   // ручные назначения категорий таблицам: ключ таблицы -> категория (переживают обновления)
   var catOverrides = loadJSON(LS.catOverrides, {});
+  // отделы, добавленные пользователем (через «+ Отдел»)
+  var customDepts = loadJSON(LS.customDepts, []);
+  // ручные назначения отделов таблицам: ключ таблицы -> отдел
+  var deptOverrides = loadJSON(LS.deptOverrides, {});
+  // таблицы, скрытые из реестра вручную (только на этом компьютере)
+  var hiddenMap = loadJSON(LS.hidden, {});
 
   var snapshot = (window.NR_SNAPSHOT || []).slice();
   var liveCache = loadJSON(LS.live, null);
@@ -72,7 +81,7 @@
   function categoriesOf(items) {
     var counts = {};
     items.forEach(function (d) {
-      if (isOk(d)) counts[d.category] = (counts[d.category] || 0) + 1;
+      if (isOk(d) && !isHidden(d)) counts[d.category] = (counts[d.category] || 0) + 1;
     });
     return counts;
   }
@@ -164,8 +173,11 @@
     ['ОТСС', ['отсс', 'otss']]
   ];
 
-  /* Аккаунт владельца -> отдел ('' если не определён). */
+  /* Аккаунт владельца -> отдел ('' если не определён).
+     Ручное назначение отдела таблице (через карточку) важнее автоматики. */
   function deptOf(d) {
+    var key = keyOf(d);
+    if (deptOverrides[key]) return deptOverrides[key];
     var owner = norm(d.owner);
     if (!owner) return '';
     if (OWNER_DEPT[owner]) return OWNER_DEPT[owner];
@@ -176,6 +188,58 @@
       }
     }
     return '';
+  }
+
+  function allDepartments() {
+    return DEPARTMENTS.concat(customDepts);
+  }
+
+  /* Добавить отдел в список. name не задан — спросит через prompt. */
+  function addDepartment(name) {
+    if (name == null) {
+      name = window.prompt('Новый отдел:\nнапример: ОМТС, Логистика, ИТ-отдел');
+    }
+    if (name === null) return false;
+    name = String(name).trim();
+    if (!name) return false;
+    if (allDepartments().some(function (c) { return norm(c) === norm(name); })) return false;
+    customDepts.push(name);
+    saveJSON(LS.customDepts, customDepts);
+    return true;
+  }
+
+  /* Удалить пользовательский отдел (только если нет таблиц). */
+  function removeCustomDepartment(name) {
+    var counts = {};
+    data.forEach(function (d) {
+      if (!isOk(d)) return;
+      var dep = deptOf(d);
+      if (dep) counts[dep] = (counts[dep] || 0) + 1;
+    });
+    if (counts[name]) {
+      window.alert('В отделе «' + name + '» есть таблицы — сначала переназначьте их.');
+      return;
+    }
+    customDepts = customDepts.filter(function (c) { return c !== name; });
+    saveJSON(LS.customDepts, customDepts);
+    if (state.dept === name) state.dept = 'Все';
+    renderList();
+  }
+
+  /* Ручное назначение отдела таблице — переживает обновления с Диска. */
+  function setTableDept(key, name) {
+    if (name === null) return;
+    name = String(name).trim();
+    if (!name) return;
+    var canonical = allDepartments().filter(function (c) { return norm(c) === norm(name); })[0];
+    if (!canonical) {
+      customDepts.push(name);
+      saveJSON(LS.customDepts, customDepts);
+      canonical = name;
+    }
+    deptOverrides[key] = canonical;
+    saveJSON(LS.deptOverrides, deptOverrides);
+    renderList();
   }
 
   /* ==================== состояние интерфейса ==================== */
@@ -202,7 +266,9 @@
     onlyMine: $('only-mine'),
     foundCount: $('found-count'),
     deptChips: $('dept-chips'),
-    catChips: $('cat-chips'),
+    catSelect: $('cat-select'),
+    catAdd: $('cat-add'),
+    catDel: $('cat-del'),
     newChip: $('new-chip'),
     problemsChip: $('problems-chip'),
     newDays: $('new-days'),
@@ -262,6 +328,9 @@
 
   function isOk(d) { return d.status !== 'deleted'; }
 
+  /* Скрыта вручную с этого компьютера. */
+  function isHidden(d) { return !!hiddenMap[keyOf(d)]; }
+
   /* ==================== мои фильтры: логика ==================== */
 
   function matchFilter(d, f) {
@@ -301,12 +370,12 @@
   }
 
   function isNewMode() { return activeFilterId === '__new__'; }
-  function isProblemsMode() { return activeFilterId === '__deleted__'; }
+  function isHiddenMode() { return activeFilterId === '__hidden__'; }
 
   /* «Новые» — таблицы, появившиеся за последние N дней:
      недавно созданные или недавно добавленные в доступ Снаба. */
   function matchNew(d) {
-    if (!isOk(d) || !d.modifiedTs) return false;
+    if (!isOk(d) || isHidden(d) || !d.modifiedTs) return false;
     return new Date(d.modifiedTs).getTime() >= Date.now() - newDays * 86400000;
   }
 
@@ -329,11 +398,11 @@
     var q = norm(state.query.trim());
     var f = getActiveCustom();
     var onlyNew = isNewMode();
-    var onlyProblems = isProblemsMode();
+    var onlyHidden = isHiddenMode();
 
     return data.filter(function (d) {
-      if (onlyProblems) return !isOk(d);
-      if (!isOk(d)) return false;               // удалённые скрыты
+      if (onlyHidden) return !isOk(d) || isHidden(d);
+      if (!isOk(d) || isHidden(d)) return false;  // удалённые и скрытые не отображаются
       if (onlyNew && !matchNew(d)) return false;
       if (state.dept !== 'Все' && deptOf(d) !== state.dept) return false; // вкладка отдела
       if (state.category !== 'Все' && d.category !== state.category) return false;
@@ -359,38 +428,47 @@
   function renderDeptChips() {
     var counts = {};
     data.forEach(function (d) {
-      if (!isOk(d)) return;
+      if (!isOk(d) || isHidden(d)) return;
       var dep = deptOf(d);
       if (dep) counts[dep] = (counts[dep] || 0) + 1;
     });
 
     var html = '<button class="chip' + (state.dept === 'Все' ? ' active' : '') + '" data-dept="Все"' +
       ' title="Таблицы всех отделов">Все отделы</button>';
-    DEPARTMENTS.forEach(function (c) {
+    allDepartments().forEach(function (c) {
+      var n = counts[c] || 0;
+      var del = (customDepts.indexOf(c) >= 0 && !n)
+        ? '<span class="del" data-deldept="' + esc(c) + '" title="Удалить отдел">×</span>'
+        : '';
       html += '<button class="chip' + (state.dept === c ? ' active' : '') + '" data-dept="' + esc(c) + '"' +
-        ' title="Таблицы отдела «' + esc(c) + '» — по владельцу">' +
-        esc(c) + '<span class="n">' + (counts[c] || 0) + '</span></button>';
+        ' title="Таблицы отдела «' + esc(c) + '»">' +
+        esc(c) + '<span class="n">' + n + '</span>' + del + '</button>';
     });
+    html += '<button class="chip chip-add" data-adddept="1" title="Добавить свой отдел">+ Отдел</button>';
     el.deptChips.innerHTML = html;
   }
 
+  /* Фильтр назначений — выпадающий список (+ добавление и удаление своих категорий). */
   function renderCatChips() {
     var counts = categoriesOf(data);
 
-    var html = '<button class="chip' + (state.category === 'Все' ? ' active' : '') + '" data-cat="Все">Все</button>';
+    var html = '<option value="Все"' + (state.category === 'Все' ? ' selected' : '') + '>Все назначения</option>';
     allCategories().forEach(function (c) {
       if (!counts[c]) return;
-      html += '<button class="chip' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' +
-        esc(c) + '<span class="n">' + counts[c] + '</span></button>';
+      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' +
+        esc(c) + ' (' + counts[c] + ')</option>';
     });
-    // пустые пользовательские категории видны с крестиком удаления
+    // пустые пользовательские категории — чтобы их можно было выбрать и удалить
     customCats.forEach(function (c) {
       if (counts[c]) return;
-      html += '<button class="chip chip-custom' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' +
-        esc(c) + '<span class="del" data-delcat="' + esc(c) + '" title="Удалить категорию">×</span></button>';
+      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' +
+        esc(c) + ' (0)</option>';
     });
-    html += '<button class="chip chip-add" data-addcat="1" title="Добавить свою категорию">+ Категория</button>';
-    el.catChips.innerHTML = html;
+    el.catSelect.innerHTML = html;
+    if (el.catSelect.value !== state.category) el.catSelect.value = state.category;
+
+    // крестик удаления — только для пустой пользовательской категории
+    el.catDel.hidden = !(customCats.indexOf(state.category) >= 0 && !counts[state.category]);
   }
 
   function renderModeChips() {
@@ -416,8 +494,8 @@
 
   function renderList() {
     var items = visibleData();
-    var okItems = data.filter(isOk);
-    var totalDeleted = data.length - okItems.length;
+    var okItems = data.filter(function (d) { return isOk(d) && !isHidden(d); });
+    var hiddenItems = data.filter(function (d) { return !isOk(d) || isHidden(d); });
 
     el.foundCount.textContent = items.length;
     renderDeptChips();
@@ -425,9 +503,9 @@
     renderModeChips();
     renderMyChips();
     if (el.problemsChip) {
-      el.problemsChip.innerHTML = '<button class="chip chip-problem' + (isProblemsMode() ? ' active' : '') + '"' +
-        ' data-problems="1" title="Таблицы, удалённые с Google Диска, — скрыты из реестра">Удалённые<span class="n">' + totalDeleted + '</span></button>';
-      el.problemsChip.style.display = (totalDeleted > 0 || isProblemsMode()) ? '' : 'none';
+      el.problemsChip.innerHTML = '<button class="chip chip-problem' + (isHiddenMode() ? ' active' : '') + '"' +
+        ' data-hidden="1" title="Таблицы, удалённые с Диска или скрытые вами — в реестре не отображаются">Скрытые<span class="n">' + hiddenItems.length + '</span></button>';
+      el.problemsChip.style.display = (hiddenItems.length > 0 || isHiddenMode()) ? '' : 'none';
     }
 
     if (activeFilterId) {
@@ -438,8 +516,8 @@
 
     if (!items.length) {
       el.list.innerHTML = '<div class="empty">' +
-        (isProblemsMode()
-          ? 'Удалённых таблиц нет — реестр чист.'
+        (isHiddenMode()
+          ? 'Скрытых и удалённых таблиц нет — реестр чист.'
           : 'Ничего не найдено. Измените запрос или сбросьте фильтры.') +
         '</div>';
       return;
@@ -454,7 +532,7 @@
     });
     var keys = Array.from(groups.keys()).sort().reverse();
 
-    var problems = isProblemsMode();
+    var hiddenMode = isHiddenMode();
     var html = '';
     keys.forEach(function (key) {
       var arr = groups.get(key);
@@ -468,19 +546,27 @@
       arr.forEach(function (d) {
         var isNew = !seen[d.id] && isOk(d);
         var ownerLine = esc(d.owner) + (d.editedBy && d.editedBy !== d.owner ? ' · изменил(а): ' + esc(d.editedBy) : '');
-        var badge = problems
-          ? '<span class="badge-problem">удалена</span>'
+        var badge = hiddenMode
+          ? '<span class="badge-problem">' + (isOk(d) ? 'скрыта' : 'удалена') + '</span>'
           : (isNew ? '<span class="badge-new">NEW</span>' : '');
-        html += '<li class="table-card' + (problems ? ' is-problem' : '') + '"><a href="' + esc(d.url) + '" target="_blank" rel="noreferrer">' +
+        var actions = hiddenMode
+          ? (isHidden(d) ? '<button class="restore-btn" data-restore="' + esc(keyOf(d)) + '" type="button" title="Вернуть таблицу в реестр">вернуть в реестр</button>' : '')
+          : '<button class="hide-btn" data-hide="' + esc(keyOf(d)) + '" type="button" title="Скрыть из реестра (только на этом компьютере)">скрыть</button>';
+        html += '<li class="table-card' + (hiddenMode ? ' is-problem' : '') + '"><a href="' + esc(d.url) + '" target="_blank" rel="noreferrer">' +
           '<div class="tc-main">' +
           '<div class="tc-title">' + esc(d.title) + badge + '</div>' +
           '<div class="tc-owner">' + ownerLine + '</div>' +
           '</div>' +
-          '<div class="tc-cat"><span class="pill" data-setcat="' + esc(keyOf(d)) + '" title="Сменить категорию">' + esc(d.category) + '</span></div>' +
+          '<div class="tc-cat">' +
+          '<span class="pill" data-setcat="' + esc(keyOf(d)) + '" title="Сменить категорию">' + esc(d.category) + '</span>' +
+          '<span class="pill pill-dept" data-setdept="' + esc(keyOf(d)) + '" title="Сменить отдел">' +
+          (deptOf(d) ? esc(deptOf(d)) : '+ отдел') + '</span>' +
+          '</div>' +
           '<div class="tc-date">' + esc(fmtDate(d.modifiedTs)) + '<div class="tc-rel">' + esc(relTime(d.modifiedTs)) + '</div></div>' +
           '<div class="tc-access">' + (d.canEdit
             ? '<span class="can-edit">редактирование</span>'
-            : '<span class="ro">просмотр</span>') + '</div>' +
+            : '<span class="ro">просмотр</span>') +
+          actions + '</div>' +
           '</a></li>';
       });
 
@@ -589,18 +675,20 @@
   }
 
   function dataStats() {
-    var ok = 0, deleted = 0;
+    var ok = 0, deleted = 0, hidden = 0;
     data.forEach(function (d) {
+      if (isHidden(d)) hidden++;
       if (d.status === 'deleted') deleted++;
       else ok++;
     });
-    return { ok: ok, deleted: deleted };
+    return { ok: ok, deleted: deleted, hidden: hidden };
   }
 
   function statusFromData() {
     var s = dataStats();
     var parts = ['таблиц: ' + s.ok];
     if (liveCache && liveCache.ts) parts.unshift('обновлено ' + fmtDateTime(liveCache.ts));
+    if (s.hidden) parts.push('скрыто вами: ' + s.hidden);
     if (s.deleted) parts.push('удалённых скрыто: ' + s.deleted);
     el.dataSource.textContent = 'Данные: ' + parts.join(' · ');
   }
@@ -669,6 +757,22 @@
     return { items: merged, added: added, updated: updated, gone: gone };
   }
 
+  /* Скрыть таблицу из реестра (только на этом компьютере). */
+  function hideTable(key) {
+    hiddenMap[key] = 1;
+    saveJSON(LS.hidden, hiddenMap);
+    renderList();
+    statusFromData();
+  }
+
+  /* Вернуть скрытую таблицу в реестр. */
+  function restoreTable(key) {
+    delete hiddenMap[key];
+    saveJSON(LS.hidden, hiddenMap);
+    renderList();
+    statusFromData();
+  }
+
   function getEndpoint() {
     try { return (localStorage.getItem(LS.endpoint) || '').trim(); } catch (e) { return ''; }
   }
@@ -733,41 +837,80 @@
     renderList();
   });
 
-  el.catChips.addEventListener('click', function (e) {
-    if (e.target.closest('[data-addcat]')) { if (addCategory()) renderList(); return; }
-    var del = e.target.closest('[data-delcat]');
-    if (del) {
-      e.stopPropagation();
-      removeCustomCategory(del.getAttribute('data-delcat'));
-      return;
-    }
-    var b = e.target.closest('[data-cat]');
-    if (!b) return;
-    state.category = b.getAttribute('data-cat');
+  el.catSelect.addEventListener('change', function () {
+    state.category = el.catSelect.value;
     renderList();
   });
+  el.catAdd.addEventListener('click', function () {
+    if (addCategory()) renderList(); // новая категория появится в списке с (0)
+  });
+  el.catDel.addEventListener('click', function () {
+    removeCustomCategory(state.category);
+  });
 
-  // смена категории таблицы: клик по подписи категории на карточке
+  // смена категории или отдела таблицы, скрытие и возврат в реестр
   el.list.addEventListener('click', function (e) {
+    var hb = e.target.closest('[data-hide]');
+    if (hb) {
+      e.preventDefault();
+      e.stopPropagation();
+      hideTable(hb.getAttribute('data-hide'));
+      return;
+    }
+    var rb = e.target.closest('[data-restore]');
+    if (rb) {
+      e.preventDefault();
+      e.stopPropagation();
+      restoreTable(rb.getAttribute('data-restore'));
+      return;
+    }
     var p = e.target.closest('[data-setcat]');
-    if (!p) return;
-    e.preventDefault();
-    e.stopPropagation();
-    var key = p.getAttribute('data-setcat');
-    var d = null;
-    data.forEach(function (x) { if (keyOf(x) === key) d = x; });
-    if (!d) return;
-    var name = window.prompt(
-      'Категория таблицы «' + d.title + '».\nСуществующие: ' + allCategories().join(', ') +
-      '\n\nМожно ввести новое название — категория создастся автоматически.',
-      d.category
-    );
-    setTableCategory(key, name);
+    if (p) {
+      e.preventDefault();
+      e.stopPropagation();
+      var key = p.getAttribute('data-setcat');
+      var d = null;
+      data.forEach(function (x) { if (keyOf(x) === key) d = x; });
+      if (!d) return;
+      var name = window.prompt(
+        'Категория таблицы «' + d.title + '».\nСуществующие: ' + allCategories().join(', ') +
+        '\n\nМожно ввести новое название — категория создастся автоматически.',
+        d.category
+      );
+      setTableCategory(key, name);
+      return;
+    }
+    var dp = e.target.closest('[data-setdept]');
+    if (dp) {
+      e.preventDefault();
+      e.stopPropagation();
+      var dkey = dp.getAttribute('data-setdept');
+      var td = null;
+      data.forEach(function (x) { if (keyOf(x) === dkey) td = x; });
+      if (!td) return;
+      var cur = deptOf(td);
+      var dept = window.prompt(
+        'Отдел для таблицы «' + td.title + '».\nСуществующие: ' + allDepartments().join(', ') +
+        '\n\nМожно ввести новое название — отдел создастся автоматически.',
+        cur || ''
+      );
+      setTableDept(dkey, dept);
+    }
   });
 
   // вкладки отделов: выбор запоминается в браузере — отдел открыл вкладку один раз,
   // и при следующих заходах видит сразу только свои таблицы
   el.deptChips.addEventListener('click', function (e) {
+    if (e.target.closest('[data-adddept]')) {
+      if (addDepartment()) renderList();
+      return;
+    }
+    var del = e.target.closest('[data-deldept]');
+    if (del) {
+      e.stopPropagation();
+      removeCustomDepartment(del.getAttribute('data-deldept'));
+      return;
+    }
     var b = e.target.closest('[data-dept]');
     if (!b) return;
     state.dept = b.getAttribute('data-dept');
@@ -789,8 +932,8 @@
   }
 
   el.problemsChip.addEventListener('click', function (e) {
-    if (!e.target.closest('[data-problems]')) return;
-    setActive(isProblemsMode() ? null : '__deleted__');
+    if (!e.target.closest('[data-hidden]')) return;
+    setActive(isHiddenMode() ? null : '__hidden__');
   });
 
   el.myChips.addEventListener('click', function (e) {
