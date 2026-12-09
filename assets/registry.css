@@ -74,6 +74,21 @@ body {
 .update-status { font-size: 11px; color: #8B9095; max-width: 340px; }
 .update-status.err { color: #C0392B; }
 
+.endpoint-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  color: #8B9095;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+
+.endpoint-link:hover { color: #1B1E23; }
+
 /* ---------- липкая панель управления ---------- */
 
 .controls {

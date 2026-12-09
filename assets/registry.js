@@ -25,7 +25,8 @@
     active: 'nr-active-filter',
     seen: 'nr-seen-tables',
     seenFresh: 'nr-seen-seeded',
-    live: 'nr-live-data'
+    live: 'nr-live-data',
+    endpoint: 'nr-endpoint'
   };
 
   var RAW_DATA_URL = 'https://raw.githubusercontent.com/snabnefteresurs-ai/reestr-tablic/gh-pages/assets/data.json';
@@ -86,7 +87,8 @@
     btnUpdate: $('btn-update'),
     btnUpdateText: $('btn-update-text'),
     updateStatus: $('update-status'),
-    dataSource: $('data-source')
+    dataSource: $('data-source'),
+    endpointLink: $('endpoint-link')
   };
 
   /* ==================== утилиты ==================== */
@@ -464,16 +466,22 @@
     return items;
   }
 
+  function getEndpoint() {
+    try { return (localStorage.getItem(LS.endpoint) || '').trim(); } catch (e) { return ''; }
+  }
+
   function refreshRegistry() {
     if (typeof fetch !== 'function') {
       setStatus('Браузер не поддерживает обращение к сети (нет fetch). Обновите браузер.', true);
       return;
     }
+    var endpoint = getEndpoint();
+    var url = endpoint || (RAW_DATA_URL + '?nocache=' + Date.now());
     el.btnUpdate.disabled = true;
     el.btnUpdateText.textContent = 'Обновление…';
-    setStatus('Запрашиваем свежий реестр…', false);
+    setStatus(endpoint ? 'Запрашиваем данные с Google Диска…' : 'Запрашиваем свежий реестр…', false);
 
-    fetch(RAW_DATA_URL + '?nocache=' + Date.now(), { redirect: 'follow', cache: 'no-store' })
+    fetch(url, { redirect: 'follow', cache: 'no-store' })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -569,6 +577,27 @@
   $('cancel-filter').addEventListener('click', closeEditor);
 
   el.btnUpdate.addEventListener('click', refreshRegistry);
+
+  if (el.endpointLink) {
+    el.endpointLink.addEventListener('click', function () {
+      var current = getEndpoint();
+      var url = window.prompt(
+        'URL веб-приложения Apps Script (…/exec) — реестр будет брать данные прямо с Диска.\n' +
+        'Оставьте пустым и нажмите OK, чтобы отключить и вернуться к автопроверке.\n' +
+        'Текущий:' + (current ? '\n' + current : ' не подключён'),
+        current || ''
+      );
+      if (url === null) return;
+      url = url.trim();
+      try {
+        if (url) localStorage.setItem(LS.endpoint, url);
+        else localStorage.removeItem(LS.endpoint);
+      } catch (e) {}
+      refreshRegistry();
+    });
+    // подсветка состояния подключения
+    el.endpointLink.textContent = getEndpoint() ? 'Диск подключён ✓ (изменить)' : 'Подключить Google Диск';
+  }
 
   window.addEventListener('pagehide', function () {
     if (!loadJSON(LS.seenFresh, false)) return;
