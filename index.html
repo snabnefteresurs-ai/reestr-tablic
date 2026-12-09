@@ -1,13 +1,160 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Реестр таблиц Нефтересурс</title>
-    <script type="module" crossorigin src="./assets/index-CjW8otws.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BS5HPYt5.css">
+    <link rel="icon" type="image/png" href="./logo.png" />
+    <link rel="stylesheet" href="./assets/registry.css" />
   </head>
   <body>
-    <div id="root"></div>
+    <div class="app">
+
+      <header class="top">
+        <div class="wrap top-inner">
+          <div class="brand">
+            <img src="./logo.png" alt="Нефтересурс" />
+            <div>
+              <div class="brand-title">Снабжение Нефть</div>
+              <div class="brand-sub">Реестр рабочих таблиц</div>
+            </div>
+          </div>
+          <div class="top-actions">
+            <button id="btn-update" class="btn-update" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.6-6.4" />
+                <path d="M21 3v6h-6" />
+              </svg>
+              <span id="btn-update-text">Обновить реестр</span>
+            </button>
+            <span id="update-status" class="update-status"></span>
+          </div>
+        </div>
+      </header>
+
+      <div class="controls">
+        <div class="wrap">
+          <div class="controls-row">
+            <div class="search-box">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input id="search" type="text" value="" placeholder="Поиск по названию, владельцу, автору изменения…" aria-label="Поиск по таблицам" />
+            </div>
+            <label class="check-label">
+              <input id="only-mine" type="checkbox" />
+              Только наши (Снабжение Нефть)
+            </label>
+            <div class="found">найдено: <b id="found-count">0</b></div>
+          </div>
+
+          <div class="chips" id="cat-chips"></div>
+
+          <div class="myfilters">
+            <div class="myfilters-row">
+              <span class="myfilters-label">Мои фильтры</span>
+              <span id="new-chip"></span>
+              <span id="my-chips" style="display: contents;"></span>
+              <button id="add-filter" class="add-filter" type="button">+ Создать фильтр</button>
+              <span id="my-stats" class="stats"></span>
+            </div>
+
+            <div id="editor" class="editor" hidden>
+              <p class="editor-title" id="editor-title">Новый фильтр</p>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="f-title">Название фильтра *</label>
+                  <input type="text" id="f-title" placeholder="Например: Мои тендеры" />
+                </div>
+                <div class="field">
+                  <label for="f-kw">Слова через запятую (название или владелец, совпадение любого)</label>
+                  <input type="text" id="f-kw" placeholder="пахра, доброград" />
+                </div>
+                <div class="field">
+                  <label for="f-exclude">Исключить слова</label>
+                  <input type="text" id="f-exclude" placeholder="копия, тест" />
+                </div>
+                <div class="field">
+                  <label for="f-category">Категория</label>
+                  <select id="f-category"></select>
+                </div>
+                <div class="field">
+                  <label for="f-owner">Владелец / автор содержит</label>
+                  <input type="text" id="f-owner" placeholder="Снабжение Нефть" />
+                </div>
+                <div class="field">
+                  <label for="f-access">Доступ</label>
+                  <select id="f-access">
+                    <option value="">любой</option>
+                    <option value="edit">редактирование</option>
+                    <option value="view">просмотр</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="f-newer">Изменены не старше (дней)</label>
+                  <input type="number" min="1" id="f-newer" placeholder="например 7" />
+                </div>
+                <div class="field span2">
+                  <label>Период изменения</label>
+                  <div class="field-row">
+                    <div class="field">
+                      <label for="f-datefrom">с</label>
+                      <input type="date" id="f-datefrom" />
+                    </div>
+                    <div class="field">
+                      <label for="f-dateto">по</label>
+                      <input type="date" id="f-dateto" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="editor-actions">
+                <button type="button" class="btn btn-primary" id="save-filter">Сохранить и применить</button>
+                <button type="button" class="btn btn-ghost" id="cancel-filter">Отмена</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <main class="wrap" id="list"></main>
+
+      <footer>
+        <div class="wrap footer-inner">
+          <span>nefteresurs.ru · +7 (800) 600-75-19 · snab@nefteresurs.ru</span>
+          <span id="data-source">Данные: Google Диск</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Модальное окно: подключение автообновления -->
+    <div id="setup-modal" class="modal-overlay" hidden>
+      <div class="modal">
+        <button id="setup-close" class="modal-close" type="button" aria-label="Закрыть">×</button>
+        <h2>Автообновление реестра</h2>
+        <ol>
+          <li>Откройте <code>script.google.com</code> и создайте новый проект.</li>
+          <li>Скопируйте код из файла <code>backend/Code.gs</code> этого репозитория и вставьте в редактор.</li>
+          <li>В настройках проекта включите манифест и проверьте <code>backend/appsscript.json</code> — область <code>drive.readonly</code>.</li>
+          <li>В начале <code>Code.gs</code> укажите <code>ROOT_FOLDER_ID</code> — ID общей папки с таблицами (из URL папки на Диске).</li>
+          <li>Нажмите <code>Развернуть → Новое развёртывание → Веб-приложение</code>: запуск от вашего имени, доступ — «Все».</li>
+          <li>Скопируйте URL вида <code>…/exec</code> и вставьте ниже.</li>
+        </ol>
+        <div class="field">
+          <label for="endpoint-url">URL веб-приложения (/exec)</label>
+          <input type="text" id="endpoint-url" placeholder="https://script.google.com/macros/s/…/exec" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary" id="save-endpoint">Сохранить и обновить</button>
+          <button type="button" class="btn btn-ghost" id="setup-refresh">Обновить без сохранения</button>
+          <button type="button" class="btn btn-ghost" id="copy-agent-cmd">Скопировать команду для Kimi Work</button>
+        </div>
+        <p class="modal-note">Категория таблицы = имя подпапки в корневой папке; таблицы в корне попадают в «Прочее».</p>
+      </div>
+    </div>
+
+    <script src="./assets/data.js"></script>
+    <script src="./assets/registry.js"></script>
   </body>
 </html>
