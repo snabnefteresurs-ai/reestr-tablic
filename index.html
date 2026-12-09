@@ -55,6 +55,13 @@
             <div class="myfilters-row">
               <span class="myfilters-label">Мои фильтры</span>
               <span id="new-chip"></span>
+              <select id="new-days" title="Период для фильтра «Новые»">
+                <option value="3">3 дня</option>
+                <option value="7">7 дней</option>
+                <option value="14">14 дней</option>
+                <option value="30">30 дней</option>
+              </select>
+              <span id="problems-chip"></span>
               <span id="my-chips" style="display: contents;"></span>
               <button id="add-filter" class="add-filter" type="button">+ Создать фильтр</button>
               <span id="my-stats" class="stats"></span>
@@ -126,32 +133,6 @@
           <span id="data-source">Данные: Google Диск</span>
         </div>
       </footer>
-    </div>
-
-    <!-- Модальное окно: подключение автообновления -->
-    <div id="setup-modal" class="modal-overlay" hidden>
-      <div class="modal">
-        <button id="setup-close" class="modal-close" type="button" aria-label="Закрыть">×</button>
-        <h2>Автообновление реестра</h2>
-        <ol>
-          <li>Откройте <code>script.google.com</code> и создайте новый проект.</li>
-          <li>Скопируйте код из файла <code>backend/Code.gs</code> этого репозитория и вставьте в редактор.</li>
-          <li>В настройках проекта включите манифест и проверьте <code>backend/appsscript.json</code> — область <code>drive.readonly</code>.</li>
-          <li>В начале <code>Code.gs</code> укажите <code>ROOT_FOLDER_ID</code> — ID общей папки с таблицами (из URL папки на Диске).</li>
-          <li>Нажмите <code>Развернуть → Новое развёртывание → Веб-приложение</code>: запуск от вашего имени, доступ — «Все».</li>
-          <li>Скопируйте URL вида <code>…/exec</code> и вставьте ниже.</li>
-        </ol>
-        <div class="field">
-          <label for="endpoint-url">URL веб-приложения (/exec)</label>
-          <input type="text" id="endpoint-url" placeholder="https://script.google.com/macros/s/…/exec" />
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-primary" id="save-endpoint">Сохранить и обновить</button>
-          <button type="button" class="btn btn-ghost" id="setup-refresh">Обновить без сохранения</button>
-          <button type="button" class="btn btn-ghost" id="copy-agent-cmd">Скопировать команду для Kimi Work</button>
-        </div>
-        <p class="modal-note">Категория таблицы = имя подпапки в корневой папке; таблицы в корне попадают в «Прочее».</p>
-      </div>
     </div>
 
     <script src="./assets/data.js"></script>

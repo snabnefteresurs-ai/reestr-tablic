@@ -450,6 +450,52 @@ a:hover .tc-title {
   vertical-align: 2px;
 }
 
+/* ---------- «Новые» и удалённые ---------- */
+
+#new-days {
+  border: 1px solid #E8E9EB;
+  border-radius: 999px;
+  background: #fff;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: #1B1E23;
+  outline: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+#new-days:focus { border-color: #FFC712; }
+
+.chip.chip-problem {
+  border-color: #D9B8B8;
+  background: #FDF3F3;
+  color: #8A3A3A;
+}
+
+.chip.chip-problem.active {
+  background: #C0392B;
+  border-color: #C0392B;
+  color: #fff;
+}
+
+.chip.chip-problem.active .n { color: rgba(255, 255, 255, .8); }
+
+.badge-problem {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #C0392B;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .05em;
+  vertical-align: 2px;
+}
+
+.table-card.is-problem a { opacity: .65; }
+.table-card.is-problem a:hover { background: #FDF3F3; }
+
 /* ---------- подвал ---------- */
 
 footer { border-top: 1px solid #E8E9EB; }

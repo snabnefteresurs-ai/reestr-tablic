@@ -1,15 +1,19 @@
 /*
  * Реестр таблиц Нефтересурс — приложение.
  *
- * Что умеет:
- *  - показывает реестр Google-таблиц (встроенный снимок + живое обновление);
- *  - кнопка «Обновить реестр» запрашивает свежие данные из Google Apps Script
- *    (URL хранится в localStorage), показывает статус и перерисовывает список;
- *  - поиск, категории, «Только наши»;
- *  - «Мои фильтры»: пользовательские правила (слова, исключения, категория,
- *    владелец, доступ, дата) в localStorage — применяются автоматически
- *    к любым новым таблицам после обновления реестра;
- *  - автоматический фильтр «Новые»: таблицы, добавленные с прошлого визита.
+ * Как обновляются данные (всё без ручной настройки):
+ *  - раз в час GitHub Actions (tools/check-registry.js) проверяет каждую таблицу:
+ *    доступна / закрыта / удалена, обновляет названия и коммитит результат;
+ *  - кнопка «Обновить реестр» на сайте подтягивает последний проверенный
+ *    список с GitHub и перерисовывает реестр; удалённые и закрытые таблицы
+ *    скрываются автоматически.
+ *
+ * Фильтры:
+ *  - «Новые» — таблицы, добавленные с прошлого визита (автоматически);
+ *  - «Проблемные» — удалённые и закрытые таблицы (обычно скрыты);
+ *  - «Мои фильтры» — правила пользователя (слово, исключения, категория,
+ *    владелец, доступ, дата), хранятся в localStorage и применяются
+ *    к любым новым таблицам автоматически.
  */
 (function () {
   'use strict';
@@ -21,9 +25,10 @@
     active: 'nr-active-filter',
     seen: 'nr-seen-tables',
     seenFresh: 'nr-seen-seeded',
-    endpoint: 'nr-endpoint',
     live: 'nr-live-data'
   };
+
+  var RAW_DATA_URL = 'https://raw.githubusercontent.com/snabnefteresurs-ai/reestr-tablic/gh-pages/assets/data.json';
 
   function loadJSON(key, fallback) {
     try {
@@ -58,6 +63,7 @@
   var customFilters = loadJSON(LS.filters, []);
   var activeFilterId = loadJSON(LS.active, null);
   var seen = loadJSON(LS.seen, {});
+  var newDays = loadJSON('nr-new-days', 7);
   var editingId = null;
 
   /* ==================== элементы ==================== */
@@ -70,6 +76,8 @@
     foundCount: $('found-count'),
     catChips: $('cat-chips'),
     newChip: $('new-chip'),
+    problemsChip: $('problems-chip'),
+    newDays: $('new-days'),
     myChips: $('my-chips'),
     addFilter: $('add-filter'),
     myStats: $('my-stats'),
@@ -78,9 +86,7 @@
     btnUpdate: $('btn-update'),
     btnUpdateText: $('btn-update-text'),
     updateStatus: $('update-status'),
-    dataSource: $('data-source'),
-    setupModal: $('setup-modal'),
-    endpointUrl: $('endpoint-url')
+    dataSource: $('data-source')
   };
 
   /* ==================== утилиты ==================== */
@@ -113,11 +119,19 @@
     try { return new Date(ts).toLocaleDateString('ru-RU'); } catch (e) { return ''; }
   }
 
+  function fmtDateTime(ts) {
+    try {
+      return new Date(ts).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return ''; }
+  }
+
   function norm(s) { return (s || '').toLowerCase().replace(/ё/g, 'е'); }
 
   function normWords(str) {
     return norm(str).split(',').map(function (w) { return w.trim(); }).filter(Boolean);
   }
+
+  function isOk(d) { return d.status !== 'deleted'; }
 
   /* ==================== мои фильтры: логика ==================== */
 
@@ -158,6 +172,14 @@
   }
 
   function isNewMode() { return activeFilterId === '__new__'; }
+  function isProblemsMode() { return activeFilterId === '__deleted__'; }
+
+  /* «Новые» — таблицы, появившиеся за последние N дней:
+     недавно созданные или недавно добавленные в доступ Снаба. */
+  function matchNew(d) {
+    if (!isOk(d) || !d.modifiedTs) return false;
+    return new Date(d.modifiedTs).getTime() >= Date.now() - newDays * 86400000;
+  }
 
   function describeFilter(f) {
     var parts = [];
@@ -178,15 +200,18 @@
     var q = norm(state.query.trim());
     var f = getActiveCustom();
     var onlyNew = isNewMode();
+    var onlyProblems = isProblemsMode();
 
     return data.filter(function (d) {
+      if (onlyProblems) return !isOk(d);
+      if (!isOk(d)) return false;               // удалённые скрыты
+      if (onlyNew && !matchNew(d)) return false;
       if (state.category !== 'Все' && d.category !== state.category) return false;
       if (state.onlyMine && !d.mine) return false;
       if (q) {
         var hay = norm(d.title + ' ' + d.owner + ' ' + (d.editedBy || ''));
         if (hay.indexOf(q) < 0) return false;
       }
-      if (onlyNew && seen[d.id]) return false;
       if (f && !matchFilter(d, f)) return false;
       return true;
     }).sort(function (a, b) {
@@ -200,7 +225,7 @@
 
   function renderCatChips() {
     var counts = {};
-    data.forEach(function (d) { counts[d.category] = (counts[d.category] || 0) + 1; });
+    data.forEach(function (d) { if (isOk(d)) counts[d.category] = (counts[d.category] || 0) + 1; });
 
     var html = '<button class="chip' + (state.category === 'Все' ? ' active' : '') + '" data-cat="Все">Все</button>';
     CATEGORIES.forEach(function (c) {
@@ -211,37 +236,54 @@
     el.catChips.innerHTML = html;
   }
 
-  function renderMyChips(newCount) {
+  function renderModeChips() {
+    var totalNew = data.filter(matchNew).length;
+
+    el.newChip.innerHTML = '<button class="chip chip-new' + (isNewMode() ? ' active' : '') + '"' +
+      ' data-new="1" title="Таблицы, появившиеся за последние ' + newDays + ' дней: недавно созданные или добавленные в доступ Снаба">Новые<span class="n">' + totalNew + '</span></button>';
+    el.newChip.style.display = ''; // кнопка «Новые» — всегда на виду
+    if (el.newDays) el.newDays.value = String(newDays);
+  }
+
+  function renderMyChips() {
     var html = '';
     customFilters.forEach(function (f) {
-      html += '<button class="chip' + (activeFilterId === f.id ? ' active' : '') + '" data-filter="' + f.id + '"' +
+      html += '<button class="chip' + (activeFilterId === f.id ? ' nr-active' : '') + '"' +
+        ' data-filter="' + f.id + '"' +
         ' title="' + esc(describeFilter(f)) + '">' + esc(f.name) +
         '<span class="edit" data-edit="' + f.id + '" title="Изменить">✎</span>' +
         '<span class="del" data-del="' + f.id + '" title="Удалить">×</span></button>';
     });
     el.myChips.innerHTML = html;
-
-    el.newChip.innerHTML = '<button class="chip chip-new' + (isNewMode() ? ' active' : '') + '"' +
-      ' data-new="1" title="Таблицы, добавленные с вашего прошлого визита">Новые<span class="n">' + newCount + '</span></button>';
-    el.newChip.style.display = (newCount > 0 || isNewMode()) ? '' : 'none';
   }
 
   function renderList() {
     var items = visibleData();
-    var totalNew = data.filter(function (d) { return !seen[d.id]; }).length;
+    var okItems = data.filter(isOk);
+    var totalDeleted = data.length - okItems.length;
 
     el.foundCount.textContent = items.length;
     renderCatChips();
-    renderMyChips(totalNew);
+    renderModeChips();
+    renderMyChips();
+    if (el.problemsChip) {
+      el.problemsChip.innerHTML = '<button class="chip chip-problem' + (isProblemsMode() ? ' active' : '') + '"' +
+        ' data-problems="1" title="Таблицы, удалённые с Google Диска, — скрыты из реестра">Удалённые<span class="n">' + totalDeleted + '</span></button>';
+      el.problemsChip.style.display = (totalDeleted > 0 || isProblemsMode()) ? '' : 'none';
+    }
 
     if (activeFilterId) {
-      el.myStats.textContent = 'показано: ' + items.length + ' из ' + data.length;
+      el.myStats.textContent = 'показано: ' + items.length + ' из ' + okItems.length;
     } else {
       el.myStats.textContent = '';
     }
 
     if (!items.length) {
-      el.list.innerHTML = '<div class="empty">Ничего не найдено. Измените запрос или сбросьте фильтры.</div>';
+      el.list.innerHTML = '<div class="empty">' +
+        (isProblemsMode()
+          ? 'Удалённых таблиц нет — реестр чист.'
+          : 'Ничего не найдено. Измените запрос или сбросьте фильтры.') +
+        '</div>';
       return;
     }
 
@@ -254,6 +296,7 @@
     });
     var keys = Array.from(groups.keys()).sort().reverse();
 
+    var problems = isProblemsMode();
     var html = '';
     keys.forEach(function (key) {
       var arr = groups.get(key);
@@ -265,11 +308,14 @@
         '<ul class="table-list">';
 
       arr.forEach(function (d) {
-        var isNew = !seen[d.id];
+        var isNew = !seen[d.id] && isOk(d);
         var ownerLine = esc(d.owner) + (d.editedBy && d.editedBy !== d.owner ? ' · изменил(а): ' + esc(d.editedBy) : '');
-        html += '<li class="table-card"><a href="' + esc(d.url) + '" target="_blank" rel="noreferrer">' +
+        var badge = problems
+          ? '<span class="badge-problem">удалена</span>'
+          : (isNew ? '<span class="badge-new">NEW</span>' : '');
+        html += '<li class="table-card' + (problems ? ' is-problem' : '') + '"><a href="' + esc(d.url) + '" target="_blank" rel="noreferrer">' +
           '<div class="tc-main">' +
-          '<div class="tc-title">' + esc(d.title) + (isNew ? '<span class="badge-new">NEW</span>' : '') + '</div>' +
+          '<div class="tc-title">' + esc(d.title) + badge + '</div>' +
           '<div class="tc-owner">' + ownerLine + '</div>' +
           '</div>' +
           '<div class="tc-cat"><span class="pill">' + esc(d.category) + '</span></div>' +
@@ -384,21 +430,25 @@
     el.updateStatus.classList.toggle('err', !!isErr);
   }
 
-  function latestModified(items) {
-    var max = '';
-    items.forEach(function (d) {
-      if (String(d.modifiedTs) > max) max = String(d.modifiedTs);
+  function dataStats() {
+    var ok = 0, deleted = 0;
+    data.forEach(function (d) {
+      if (d.status === 'deleted') deleted++;
+      else ok++;
     });
-    return max;
+    return { ok: ok, deleted: deleted };
   }
 
   function statusFromData() {
-    var src = (liveCache && liveCache.items === data) ? liveCache : null;
-    var stamp = src ? new Date(src.ts) : null;
-    var when = stamp ? stamp.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-    var newest = latestModified(data);
-    var newestTxt = newest ? ' · свежайшая таблица: ' + fmtDate(newest) : '';
-    el.dataSource.textContent = 'Данные: Google Диск' + (when ? ' · обновлено ' + when : '') + newestTxt;
+    var s = dataStats();
+    var checkedAt = '';
+    for (var i = 0; i < data.length; i++) {
+      if (data[i].checkedAt && String(data[i].checkedAt) > checkedAt) checkedAt = String(data[i].checkedAt);
+    }
+    var parts = ['таблиц: ' + s.ok];
+    if (checkedAt) parts.unshift('проверено ' + fmtDateTime(checkedAt));
+    if (s.deleted) parts.push('удалённых скрыто: ' + s.deleted);
+    el.dataSource.textContent = 'Данные: ' + parts.join(' · ');
   }
 
   function validatePayload(json) {
@@ -415,39 +465,22 @@
   }
 
   function refreshRegistry() {
-    var endpoint = '';
-    try { endpoint = (localStorage.getItem(LS.endpoint) || '').trim(); } catch (e) {}
-
-    if (!endpoint) {
-      openSetup();
+    if (typeof fetch !== 'function') {
+      setStatus('Браузер не поддерживает обращение к сети (нет fetch). Обновите браузер.', true);
       return;
-    }
-    doRefresh(endpoint, true);
-  }
-
-  function doRefresh(endpoint, saveEndpoint) {
-    if (saveEndpoint) {
-      try { localStorage.setItem(LS.endpoint, endpoint); } catch (e) {}
     }
     el.btnUpdate.disabled = true;
     el.btnUpdateText.textContent = 'Обновление…';
-    setStatus('Запрашиваем данные с Google Диска…', false);
+    setStatus('Запрашиваем свежий реестр…', false);
 
-    if (typeof fetch !== 'function') {
-      el.btnUpdate.disabled = false;
-      el.btnUpdateText.textContent = 'Обновить реестр';
-      setStatus('Браузер не поддерживает обращение к веб-приложению (нет fetch). Обновите браузер.', true);
-      return;
-    }
-
-    fetch(endpoint, { redirect: 'follow' })
+    fetch(RAW_DATA_URL + '?nocache=' + Date.now(), { redirect: 'follow', cache: 'no-store' })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
       .then(function (json) {
         var items = validatePayload(json);
-        if (!items) throw new Error('Непонятный ответ: ожидался массив таблиц');
+        if (!items) throw new Error('Непонятный ответ: ожидался список таблиц');
 
         data = items;
         liveCache = { ts: Date.now(), items: items };
@@ -455,29 +488,20 @@
 
         renderList();
         statusFromData();
-        setStatus('Обновлено: ' + items.length + ' таблиц. Новые фильтры и пометки применены автоматически.', false);
+
+        var s = dataStats();
+        setStatus('Реестр обновлён: ' + s.ok + ' таблиц' +
+          (s.deleted ? ' · скрыто удалённых: ' + s.deleted : '') +
+          '. Новые фильтры применены автоматически.', false);
       })
       .catch(function (err) {
         setStatus('Не удалось обновить: ' + (err && err.message ? err.message : err) +
-          '. Проверьте URL веб-приложения и доступ «Все» при развёртывании.', true);
+          '. Проверьте интернет и нажмите ещё раз.', true);
       })
       .finally(function () {
         el.btnUpdate.disabled = false;
         el.btnUpdateText.textContent = 'Обновить реестр';
       });
-  }
-
-  /* ==================== модальное окно настройки ==================== */
-
-  function openSetup() {
-    var endpoint = '';
-    try { endpoint = localStorage.getItem(LS.endpoint) || ''; } catch (e) {}
-    el.endpointUrl.value = endpoint;
-    el.setupModal.hidden = false;
-  }
-
-  function closeSetup() {
-    el.setupModal.hidden = true;
   }
 
   /* ==================== события ==================== */
@@ -497,6 +521,24 @@
     if (!b) return;
     state.category = b.getAttribute('data-cat');
     renderList();
+  });
+
+  el.newChip.addEventListener('click', function (e) {
+    if (!e.target.closest('[data-new]')) return;
+    setActive(isNewMode() ? null : '__new__');
+  });
+
+  if (el.newDays) {
+    el.newDays.addEventListener('change', function () {
+      newDays = parseInt(el.newDays.value, 10) || 7;
+      saveJSON('nr-new-days', newDays);
+      renderList();
+    });
+  }
+
+  el.problemsChip.addEventListener('click', function (e) {
+    if (!e.target.closest('[data-problems]')) return;
+    setActive(isProblemsMode() ? null : '__deleted__');
   });
 
   el.myChips.addEventListener('click', function (e) {
@@ -522,65 +564,14 @@
     }
   });
 
-  el.newChip.addEventListener('click', function (e) {
-    if (!e.target.closest('[data-new]')) return;
-    if (isNewMode()) {
-      setActive(null);
-      markSeen();
-    } else {
-      setActive('__new__');
-    }
-  });
-
   el.addFilter.addEventListener('click', function () { openEditor(null); });
   $('save-filter').addEventListener('click', saveEditor);
   $('cancel-filter').addEventListener('click', closeEditor);
 
   el.btnUpdate.addEventListener('click', refreshRegistry);
-  $('setup-close').addEventListener('click', closeSetup);
-  el.setupModal.addEventListener('click', function (e) {
-    if (e.target === el.setupModal) closeSetup();
-  });
-
-  $('save-endpoint').addEventListener('click', function () {
-    var url = el.endpointUrl.value.trim();
-    if (!url) {
-      el.endpointUrl.style.borderColor = '#D33';
-      return;
-    }
-    el.endpointUrl.style.borderColor = '';
-    closeSetup();
-    doRefresh(url, true);
-  });
-
-  $('setup-refresh').addEventListener('click', function () {
-    var url = el.endpointUrl.value.trim();
-    if (!url) {
-      el.endpointUrl.style.borderColor = '#D33';
-      return;
-    }
-    el.endpointUrl.style.borderColor = '';
-    doRefresh(url, false);
-  });
-
-  $('copy-agent-cmd').addEventListener('click', function () {
-    var done = function () { setStatus('Команда «обнови реестр» скопирована — отправьте её агенту в чате Kimi Work.', false); };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText('обнови реестр').then(done, done);
-    } else {
-      var t = document.createElement('textarea');
-      t.value = 'обнови реестр';
-      document.body.appendChild(t);
-      t.select();
-      try { document.execCommand('copy'); } catch (e) {}
-      document.body.removeChild(t);
-      done();
-    }
-  });
 
   window.addEventListener('pagehide', function () {
     if (!loadJSON(LS.seenFresh, false)) return;
-    // посев при первом визите: считаем текущий список просмотренным
     if (!Object.keys(seen).length) {
       data.forEach(function (d) { seen[d.id] = 1; });
       saveJSON(LS.seen, seen);
@@ -602,15 +593,6 @@
 
     renderList();
     statusFromData();
-
-    // если подключено автообновление и кэш устарел (> 24 ч) — обновимся молча
-    var endpoint = '';
-    try { endpoint = (localStorage.getItem(LS.endpoint) || '').trim(); } catch (e) {}
-    if (endpoint && liveCache && Date.now() - liveCache.ts > 24 * 3600 * 1000) {
-      doRefresh(endpoint, false);
-    } else if (endpoint && !liveCache && data === snapshot) {
-      doRefresh(endpoint, false);
-    }
   }
 
   boot();
