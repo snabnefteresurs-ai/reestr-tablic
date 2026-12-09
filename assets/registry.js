@@ -1,12 +1,12 @@
 /*
  * Реестр таблиц Нефтересурс — приложение.
  *
- * Как обновляются данные (всё без ручной настройки):
- *  - раз в час GitHub Actions (tools/check-registry.js) проверяет каждую таблицу:
- *    доступна / закрыта / удалена, обновляет названия и коммитит результат;
- *  - кнопка «Обновить реестр» на сайте подтягивает последний проверенный
- *    список с GitHub и перерисовывает реестр; удалённые и закрытые таблицы
- *    скрываются автоматически.
+ * Как обновляются данные (единственный источник — ваш Google Диск):
+ *  - кнопка «Обновить реестр» обращается к веб-приложению Google Apps Script
+ *    (URL …/exec, задаётся ссылкой «Подключить Google Диск») и получает список
+ *    таблиц, видимых аккаунту Снаба;
+ *  - таблицы, к которым закрыли доступ или которые удалили, пропадают из
+ *    выдачи Диска и автоматически скрываются из реестра (видны в «Удалённых»).
  *
  * Фильтры:
  *  - «Новые» — таблицы, добавленные с прошлого визита (автоматически);
@@ -29,8 +29,6 @@
     endpoint: 'nr-endpoint'
   };
 
-  var RAW_DATA_URL = 'https://raw.githubusercontent.com/snabnefteresurs-ai/reestr-tablic/gh-pages/assets/data.json';
-
   function loadJSON(key, fallback) {
     try {
       var v = localStorage.getItem(key);
@@ -44,9 +42,9 @@
 
   /* ==================== данные ==================== */
 
-  // Порядок «старых» категорий — если папка с Диска совпадает по смыслу,
-  // она встанет на своё место; остальные категории добавляются динамически.
-  var PREFERRED_ORDER = ['Поставщики и реестры', 'Фитаут', 'Объекты и тендеры', 'Протоколы и КП',
+  // Фильтры по назначению таблиц (как было на сайте изначально).
+  // Названия папок с Диска раскладываются по этим назначениям (см. mapCategory).
+  var CATEGORIES = ['Поставщики и реестры', 'Фитаут', 'Объекты и тендеры', 'Протоколы и КП',
     'Склад и снабжение', 'Финансы', 'HR и офис', 'Прочее'];
 
   var snapshot = (window.NR_SNAPSHOT || []).slice();
@@ -55,23 +53,26 @@
     ? liveCache.items
     : snapshot;
 
-  // категории берём из самих данных (имена папок с Диска)
   function categoriesOf(items) {
     var counts = {};
     items.forEach(function (d) {
       if (isOk(d)) counts[d.category] = (counts[d.category] || 0) + 1;
     });
-    var names = Object.keys(counts);
-    names.sort(function (a, b) {
-      var ia = PREFERRED_ORDER.indexOf(a), ib = PREFERRED_ORDER.indexOf(b);
-      if (ia !== ib) {
-        if (ia === -1) return 1;
-        if (ib === -1) return -1;
-        return ia - ib;
-      }
-      return counts[b] - counts[a];
-    });
-    return { names: names, counts: counts };
+    return counts;
+  }
+
+  /* Название папки с Диска -> назначение таблицы. */
+  function mapCategory(name) {
+    var s = norm(name);
+    if (!s) return 'Прочее';
+    if (s.indexOf('фитаут') >= 0) return 'Фитаут';
+    if (s.indexOf('постав') >= 0 || s.indexOf('реестр') >= 0) return 'Поставщики и реестры';
+    if (s.indexOf('протокол') >= 0 || s.indexOf('кп') >= 0) return 'Протоколы и КП';
+    if (s.indexOf('склад') >= 0 || s.indexOf('снабж') >= 0) return 'Склад и снабжение';
+    if (s.indexOf('финанс') >= 0 || s.indexOf('затрат') >= 0 || s.indexOf('деньг') >= 0) return 'Финансы';
+    if (s.indexOf('hr') >= 0 || s.indexOf('кадр') >= 0 || s.indexOf('табель') >= 0 || s.indexOf('офис') >= 0) return 'HR и офис';
+    if (s.indexOf('тендер') >= 0 || s.indexOf('объект') >= 0) return 'Объекты и тендеры';
+    return 'Прочее';
   }
 
   /* ==================== состояние интерфейса ==================== */
@@ -238,8 +239,7 @@
       if (f && !matchFilter(d, f)) return false;
       return true;
     }).sort(function (a, b) {
-      var order = categoriesOf(data).names;
-      var ia = order.indexOf(a.category), ib = order.indexOf(b.category);
+      var ia = CATEGORIES.indexOf(a.category), ib = CATEGORIES.indexOf(b.category);
       if (ia !== ib) return ia - ib;
       return String(b.modifiedTs).localeCompare(String(a.modifiedTs));
     });
@@ -248,12 +248,13 @@
   /* ==================== рендеринг ==================== */
 
   function renderCatChips() {
-    var cats = categoriesOf(data);
+    var counts = categoriesOf(data);
 
     var html = '<button class="chip' + (state.category === 'Все' ? ' active' : '') + '" data-cat="Все">Все</button>';
-    cats.names.forEach(function (c) {
+    CATEGORIES.forEach(function (c) {
+      if (!counts[c]) return;
       html += '<button class="chip' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' +
-        esc(c) + '<span class="n">' + cats.counts[c] + '</span></button>';
+        esc(c) + '<span class="n">' + counts[c] + '</span></button>';
     });
     el.catChips.innerHTML = html;
   }
@@ -359,7 +360,7 @@
   function fillCategorySelect(selected) {
     var sel = $('f-category');
     sel.innerHTML = '<option>Любая</option>' +
-      categoriesOf(data).names.map(function (c) { return '<option' + (c === selected ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
+      CATEGORIES.map(function (c) { return '<option' + (c === selected ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
   }
 
   function openEditor(filter) {
@@ -463,12 +464,8 @@
 
   function statusFromData() {
     var s = dataStats();
-    var checkedAt = '';
-    for (var i = 0; i < data.length; i++) {
-      if (data[i].checkedAt && String(data[i].checkedAt) > checkedAt) checkedAt = String(data[i].checkedAt);
-    }
     var parts = ['таблиц: ' + s.ok];
-    if (checkedAt) parts.unshift('проверено ' + fmtDateTime(checkedAt));
+    if (liveCache && liveCache.ts) parts.unshift('обновлено ' + fmtDateTime(liveCache.ts));
     if (s.deleted) parts.push('удалённых скрыто: ' + s.deleted);
     el.dataSource.textContent = 'Данные: ' + parts.join(' · ');
   }
@@ -478,7 +475,7 @@
     var items = json.filter(function (d) { return d && d.url && d.title; });
     if (!items.length) return null;
     items.forEach(function (d) {
-      if (!d.category) d.category = 'Прочее';
+      d.category = mapCategory(d.category || d.folder || '');
       if (!d.modified && d.modifiedTs) d.modified = String(d.modifiedTs).slice(0, 10);
       d.canEdit = !!d.canEdit;
       d.mine = !!d.mine;
@@ -491,36 +488,49 @@
   }
 
   /* Слияние данных с Диска с уже известным реестром:
-     - свежие записи обновляют старые (название, даты, владельца);
-     - таблицы, которые аккаунт сейчас не видит, НЕ теряются — остаются как были;
-     - новые таблицы с Диска добавляются (появятся с бейджем NEW). */
+     - свежие записи обновляют старые (название, даты, владельца) и помечаются
+       флагом viaEndpoint — «эту таблицу мы видели на Диске»;
+     - если таблица с флагом viaEndpoint не пришла в новой выдаче — доступ
+       закрыт или таблица удалена: помечаем status='deleted' (скрывается);
+     - записи без флага (старый встроенный снапшот) не трогаем. */
   function mergeWithKnown(items) {
     var fresh = {};
     items.forEach(function (d) { fresh[keyOf(d)] = d; });
-    var added = 0, updated = 0;
+    var added = 0, updated = 0, gone = 0;
 
     var merged = data.map(function (old) {
       var k = keyOf(old);
       var f = fresh[k];
-      if (!f) return old;
+      if (!f) {
+        if (old.viaEndpoint && old.status !== 'deleted') {
+          var goneRec = {};
+          for (var p in old) goneRec[p] = old[p];
+          goneRec.status = 'deleted';
+          gone++;
+          return goneRec;
+        }
+        return old;
+      }
       delete fresh[k];
       updated++;
       var rec = {};
-      for (var p in old) rec[p] = old[p];
-      for (var q in f) rec[q] = f[q];
-      if (f.status !== 'deleted') rec.status = 'ok';
+      for (var q in old) rec[q] = old[q];
+      for (var r in f) rec[r] = f[r];
+      rec.status = 'ok';
+      rec.viaEndpoint = 1;
       return rec;
     });
 
     Object.keys(fresh).forEach(function (k) {
       var d = fresh[k];
-      if (!d.status) d.status = 'ok';
-      if (!d.category) d.category = 'Прочее';
+      d.status = 'ok';
+      d.category = mapCategory(d.category || d.folder || '');
+      d.viaEndpoint = 1;
       merged.push(d);
       added++;
     });
 
-    return { items: merged, added: added, updated: updated };
+    return { items: merged, added: added, updated: updated, gone: gone };
   }
 
   function getEndpoint() {
@@ -533,12 +543,15 @@
       return;
     }
     var endpoint = getEndpoint();
-    var url = endpoint || (RAW_DATA_URL + '?nocache=' + Date.now());
+    if (!endpoint) {
+      setStatus('Google Диск не подключён. Нажмите «Подключить Google Диск» и вставьте URL веб-приложения Apps Script (…/exec).', true);
+      return;
+    }
     el.btnUpdate.disabled = true;
     el.btnUpdateText.textContent = 'Обновление…';
-    setStatus(endpoint ? 'Запрашиваем данные с Google Диска…' : 'Запрашиваем свежий реестр…', false);
+    setStatus('Запрашиваем данные с Google Диска…', false);
 
-    fetch(url, { redirect: 'follow', cache: 'no-store' })
+    fetch(endpoint, { redirect: 'follow', cache: 'no-store' })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -558,7 +571,8 @@
         var s = dataStats();
         setStatus('Реестр обновлён: ' + s.ok + ' таблиц' +
           (res.added ? ' · новых с Диска: ' + res.added : '') +
-          (s.deleted ? ' · скрыто удалённых: ' + s.deleted : '') +
+          (res.gone ? ' · пропало с Диска (скрыто): ' + res.gone : '') +
+          (s.deleted ? ' · всего скрыто удалённых: ' + s.deleted : '') +
           '. Фильтры применены автоматически.', false);
       })
       .catch(function (err) {
@@ -642,7 +656,7 @@
       var current = getEndpoint();
       var url = window.prompt(
         'URL веб-приложения Apps Script (…/exec) — реестр будет брать данные прямо с Диска.\n' +
-        'Оставьте пустым и нажмите OK, чтобы отключить и вернуться к автопроверке.\n' +
+        'Оставьте пустым и нажмите OK, чтобы отключить подключение.\n' +
         'Текущий:' + (current ? '\n' + current : ' не подключён'),
         current || ''
       );
