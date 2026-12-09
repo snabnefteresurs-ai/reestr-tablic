@@ -262,6 +262,8 @@ body {
   color: #1B1E23;
   cursor: pointer;
   transition: border-color .15s, background .15s;
+}
+.chip[hidden] { display: none; }
   font-family: inherit;
 }
 
