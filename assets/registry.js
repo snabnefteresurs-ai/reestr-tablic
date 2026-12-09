@@ -53,6 +53,10 @@
     ? liveCache.items
     : snapshot;
 
+  // закэшированные/встроенные данные тоже раскладываем по фиксированным назначениям —
+  // иначе чипы назначений прячутся из-за «чужих» имён категорий
+  data.forEach(function (d) { d.category = mapCategory(d.category); });
+
   function categoriesOf(items) {
     var counts = {};
     items.forEach(function (d) {
