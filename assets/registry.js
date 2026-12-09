@@ -44,7 +44,9 @@
 
   /* ==================== данные ==================== */
 
-  var CATEGORIES = ['Поставщики и реестры', 'Фитаут', 'Объекты и тендеры', 'Протоколы и КП',
+  // Порядок «старых» категорий — если папка с Диска совпадает по смыслу,
+  // она встанет на своё место; остальные категории добавляются динамически.
+  var PREFERRED_ORDER = ['Поставщики и реестры', 'Фитаут', 'Объекты и тендеры', 'Протоколы и КП',
     'Склад и снабжение', 'Финансы', 'HR и офис', 'Прочее'];
 
   var snapshot = (window.NR_SNAPSHOT || []).slice();
@@ -52,6 +54,25 @@
   var data = (liveCache && Array.isArray(liveCache.items) && liveCache.items.length)
     ? liveCache.items
     : snapshot;
+
+  // категории берём из самих данных (имена папок с Диска)
+  function categoriesOf(items) {
+    var counts = {};
+    items.forEach(function (d) {
+      if (isOk(d)) counts[d.category] = (counts[d.category] || 0) + 1;
+    });
+    var names = Object.keys(counts);
+    names.sort(function (a, b) {
+      var ia = PREFERRED_ORDER.indexOf(a), ib = PREFERRED_ORDER.indexOf(b);
+      if (ia !== ib) {
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+      }
+      return counts[b] - counts[a];
+    });
+    return { names: names, counts: counts };
+  }
 
   /* ==================== состояние интерфейса ==================== */
 
@@ -217,7 +238,8 @@
       if (f && !matchFilter(d, f)) return false;
       return true;
     }).sort(function (a, b) {
-      var ia = CATEGORIES.indexOf(a.category), ib = CATEGORIES.indexOf(b.category);
+      var order = categoriesOf(data).names;
+      var ia = order.indexOf(a.category), ib = order.indexOf(b.category);
       if (ia !== ib) return ia - ib;
       return String(b.modifiedTs).localeCompare(String(a.modifiedTs));
     });
@@ -226,14 +248,12 @@
   /* ==================== рендеринг ==================== */
 
   function renderCatChips() {
-    var counts = {};
-    data.forEach(function (d) { if (isOk(d)) counts[d.category] = (counts[d.category] || 0) + 1; });
+    var cats = categoriesOf(data);
 
     var html = '<button class="chip' + (state.category === 'Все' ? ' active' : '') + '" data-cat="Все">Все</button>';
-    CATEGORIES.forEach(function (c) {
-      if (!counts[c]) return;
+    cats.names.forEach(function (c) {
       html += '<button class="chip' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' +
-        esc(c) + '<span class="n">' + counts[c] + '</span></button>';
+        esc(c) + '<span class="n">' + cats.counts[c] + '</span></button>';
     });
     el.catChips.innerHTML = html;
   }
@@ -339,7 +359,7 @@
   function fillCategorySelect(selected) {
     var sel = $('f-category');
     sel.innerHTML = '<option>Любая</option>' +
-      CATEGORIES.map(function (c) { return '<option' + (c === selected ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
+      categoriesOf(data).names.map(function (c) { return '<option' + (c === selected ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
   }
 
   function openEditor(filter) {
@@ -466,6 +486,43 @@
     return items;
   }
 
+  function keyOf(d) {
+    return d.id || String(d.url || '').replace(/\?.*$/, '');
+  }
+
+  /* Слияние данных с Диска с уже известным реестром:
+     - свежие записи обновляют старые (название, даты, владельца);
+     - таблицы, которые аккаунт сейчас не видит, НЕ теряются — остаются как были;
+     - новые таблицы с Диска добавляются (появятся с бейджем NEW). */
+  function mergeWithKnown(items) {
+    var fresh = {};
+    items.forEach(function (d) { fresh[keyOf(d)] = d; });
+    var added = 0, updated = 0;
+
+    var merged = data.map(function (old) {
+      var k = keyOf(old);
+      var f = fresh[k];
+      if (!f) return old;
+      delete fresh[k];
+      updated++;
+      var rec = {};
+      for (var p in old) rec[p] = old[p];
+      for (var q in f) rec[q] = f[q];
+      if (f.status !== 'deleted') rec.status = 'ok';
+      return rec;
+    });
+
+    Object.keys(fresh).forEach(function (k) {
+      var d = fresh[k];
+      if (!d.status) d.status = 'ok';
+      if (!d.category) d.category = 'Прочее';
+      merged.push(d);
+      added++;
+    });
+
+    return { items: merged, added: added, updated: updated };
+  }
+
   function getEndpoint() {
     try { return (localStorage.getItem(LS.endpoint) || '').trim(); } catch (e) { return ''; }
   }
@@ -490,8 +547,9 @@
         var items = validatePayload(json);
         if (!items) throw new Error('Непонятный ответ: ожидался список таблиц');
 
-        data = items;
-        liveCache = { ts: Date.now(), items: items };
+        var res = mergeWithKnown(items);
+        data = res.items;
+        liveCache = { ts: Date.now(), items: data };
         saveJSON(LS.live, liveCache);
 
         renderList();
@@ -499,8 +557,9 @@
 
         var s = dataStats();
         setStatus('Реестр обновлён: ' + s.ok + ' таблиц' +
+          (res.added ? ' · новых с Диска: ' + res.added : '') +
           (s.deleted ? ' · скрыто удалённых: ' + s.deleted : '') +
-          '. Новые фильтры применены автоматически.', false);
+          '. Фильтры применены автоматически.', false);
       })
       .catch(function (err) {
         setStatus('Не удалось обновить: ' + (err && err.message ? err.message : err) +

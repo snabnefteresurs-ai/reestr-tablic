@@ -66,7 +66,11 @@ function doGet() {
     var editedBy = f.lastModifyingUser
       ? (f.lastModifyingUser.displayName || emailPrefix(f.lastModifyingUser.emailAddress)) : '';
     var parentId = (f.parents || [])[0];
-    var category = (parentId && parentNames[parentId]) || 'Прочее';
+    var parentName = (parentId && parentNames[parentId]) || '';
+    // папки-корни дисков («Мой диск» и корни общих дисков) не считаем категорией
+    var category = (!parentName || parentName === 'Мой диск' || parentName === 'My Drive')
+      ? 'Прочее'
+      : parentName;
 
     items.push({
       id: f.id,
@@ -78,7 +82,7 @@ function doGet() {
       editedBy: editedBy,
       canEdit: !!(f.capabilities && f.capabilities.canEdit),
       mine: !!(f.owners && f.owners[0] && f.owners[0].me),
-      url: f.webViewLink,
+      url: String(f.webViewLink || '').split('?')[0],
       sizeKb: Math.round((Number(f.size) || 0) / 1024)
     });
   });
