@@ -186,6 +186,24 @@ body {
 }
 .chips-dept .chip.active .n { color: rgba(255, 255, 255, .75); }
 
+/* ---------- свои категории ---------- */
+.chip.chip-add {
+  border-style: dashed;
+  border-color: #B9C0C9;
+  color: #6B7178;
+  background: transparent;
+}
+.chip.chip-add:hover { border-color: #1B1E23; color: #1B1E23; }
+
+.pill[data-setcat] {
+  cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.pill[data-setcat]:hover {
+  border-color: #FFC712;
+  color: #1B1E23;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;

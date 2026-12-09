@@ -29,7 +29,9 @@
     seenFresh: 'nr-seen-seeded',
     live: 'nr-live-data',
     endpoint: 'nr-endpoint',
-    dept: 'nr-active-dept'
+    dept: 'nr-active-dept',
+    customCats: 'nr-categories',
+    catOverrides: 'nr-cat-overrides'
   };
 
   function loadJSON(key, fallback) {
@@ -50,15 +52,22 @@
   var CATEGORIES = ['Поставщики и реестры', 'Фитаут', 'Объекты и тендеры', 'Протоколы и КП',
     'Склад и снабжение', 'Финансы', 'HR и офис', 'Прочее'];
 
+  // категории, добавленные пользователем (через «+ Категория»)
+  var customCats = loadJSON(LS.customCats, []);
+  // ручные назначения категорий таблицам: ключ таблицы -> категория (переживают обновления)
+  var catOverrides = loadJSON(LS.catOverrides, {});
+
   var snapshot = (window.NR_SNAPSHOT || []).slice();
   var liveCache = loadJSON(LS.live, null);
   var data = (liveCache && Array.isArray(liveCache.items) && liveCache.items.length)
     ? liveCache.items
     : snapshot;
 
-  // закэшированные/встроенные данные тоже раскладываем по фиксированным назначениям —
-  // иначе чипы назначений прячутся из-за «чужих» имён категорий
-  data.forEach(function (d) { d.category = mapCategory(d.category); });
+  // закэшированные/встроенные данные раскладываем по назначениям —
+  // сначала ручные назначения пользователя, потом автоматика по имени папки
+  data.forEach(function (d) {
+    d.category = catOverrides[keyOf(d)] || mapCategory(d.category);
+  });
 
   function categoriesOf(items) {
     var counts = {};
@@ -80,6 +89,58 @@
     if (s.indexOf('hr') >= 0 || s.indexOf('кадр') >= 0 || s.indexOf('табель') >= 0 || s.indexOf('офис') >= 0) return 'HR и офис';
     if (s.indexOf('тендер') >= 0 || s.indexOf('объект') >= 0) return 'Объекты и тендеры';
     return 'Прочее';
+  }
+
+  /* ==================== свои категории ==================== */
+
+  /* Полный список категорий: базовые + добавленные пользователем. */
+  function allCategories() {
+    return CATEGORIES.concat(customCats);
+  }
+
+  /* Добавить категорию в список. name не задан — спросит через prompt. */
+  function addCategory(name) {
+    if (name == null) {
+      name = window.prompt('Новая категория (назначение) таблиц:\nнапример: Монтаж, Логистика, ИТ');
+    }
+    if (name === null) return false;
+    name = String(name).trim();
+    if (!name) return false;
+    if (allCategories().some(function (c) { return norm(c) === norm(name); })) return false;
+    customCats.push(name);
+    saveJSON(LS.customCats, customCats);
+    return true;
+  }
+
+  /* Удалить пользовательскую категорию (только если в ней нет таблиц). */
+  function removeCustomCategory(name) {
+    if (categoriesOf(data)[name]) {
+      window.alert('В категории «' + name + '» есть таблицы — сначала переназначьте их.');
+      return;
+    }
+    customCats = customCats.filter(function (c) { return c !== name; });
+    saveJSON(LS.customCats, customCats);
+    if (state.category === name) state.category = 'Все';
+    renderList();
+  }
+
+  /* Ручное назначение категории таблице.
+     Новое название создаёт категорию автоматически; назначение сохраняется
+     в браузере и переживает обновления реестра с Диска. */
+  function setTableCategory(key, name) {
+    if (name === null) return;
+    name = String(name).trim();
+    if (!name) return;
+    var canonical = allCategories().filter(function (c) { return norm(c) === norm(name); })[0];
+    if (!canonical) {
+      customCats.push(name);
+      saveJSON(LS.customCats, customCats);
+      canonical = name;
+    }
+    catOverrides[key] = canonical;
+    saveJSON(LS.catOverrides, catOverrides);
+    data.forEach(function (d) { if (keyOf(d) === key) d.category = canonical; });
+    renderList();
   }
 
   /* ==================== вкладки отделов ==================== */
@@ -284,7 +345,10 @@
       if (f && !matchFilter(d, f)) return false;
       return true;
     }).sort(function (a, b) {
-      var ia = CATEGORIES.indexOf(a.category), ib = CATEGORIES.indexOf(b.category);
+      var cats = allCategories();
+      var ia = cats.indexOf(a.category), ib = cats.indexOf(b.category);
+      if (ia < 0) ia = cats.length;
+      if (ib < 0) ib = cats.length;
       if (ia !== ib) return ia - ib;
       return String(b.modifiedTs).localeCompare(String(a.modifiedTs));
     });
@@ -314,11 +378,18 @@
     var counts = categoriesOf(data);
 
     var html = '<button class="chip' + (state.category === 'Все' ? ' active' : '') + '" data-cat="Все">Все</button>';
-    CATEGORIES.forEach(function (c) {
+    allCategories().forEach(function (c) {
       if (!counts[c]) return;
       html += '<button class="chip' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' +
         esc(c) + '<span class="n">' + counts[c] + '</span></button>';
     });
+    // пустые пользовательские категории видны с крестиком удаления
+    customCats.forEach(function (c) {
+      if (counts[c]) return;
+      html += '<button class="chip chip-custom' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' +
+        esc(c) + '<span class="del" data-delcat="' + esc(c) + '" title="Удалить категорию">×</span></button>';
+    });
+    html += '<button class="chip chip-add" data-addcat="1" title="Добавить свою категорию">+ Категория</button>';
     el.catChips.innerHTML = html;
   }
 
@@ -405,7 +476,7 @@
           '<div class="tc-title">' + esc(d.title) + badge + '</div>' +
           '<div class="tc-owner">' + ownerLine + '</div>' +
           '</div>' +
-          '<div class="tc-cat"><span class="pill">' + esc(d.category) + '</span></div>' +
+          '<div class="tc-cat"><span class="pill" data-setcat="' + esc(keyOf(d)) + '" title="Сменить категорию">' + esc(d.category) + '</span></div>' +
           '<div class="tc-date">' + esc(fmtDate(d.modifiedTs)) + '<div class="tc-rel">' + esc(relTime(d.modifiedTs)) + '</div></div>' +
           '<div class="tc-access">' + (d.canEdit
             ? '<span class="can-edit">редактирование</span>'
@@ -424,7 +495,7 @@
   function fillCategorySelect(selected) {
     var sel = $('f-category');
     sel.innerHTML = '<option>Любая</option>' +
-      CATEGORIES.map(function (c) { return '<option' + (c === selected ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
+      allCategories().map(function (c) { return '<option' + (c === selected ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('');
   }
 
   function openEditor(filter) {
@@ -539,7 +610,8 @@
     var items = json.filter(function (d) { return d && d.url && d.title; });
     if (!items.length) return null;
     items.forEach(function (d) {
-      d.category = mapCategory(d.category || d.folder || '');
+      // ручное назначение пользователя важнее автоматики по имени папки
+      d.category = catOverrides[keyOf(d)] || mapCategory(d.category || d.folder || '');
       if (!d.modified && d.modifiedTs) d.modified = String(d.modifiedTs).slice(0, 10);
       d.canEdit = !!d.canEdit;
       d.mine = !!d.mine;
@@ -588,7 +660,7 @@
     Object.keys(fresh).forEach(function (k) {
       var d = fresh[k];
       d.status = 'ok';
-      d.category = mapCategory(d.category || d.folder || '');
+      d.category = catOverrides[k] || d.category; // d.category уже нормализована в validatePayload
       d.viaEndpoint = 1;
       merged.push(d);
       added++;
@@ -662,10 +734,35 @@
   });
 
   el.catChips.addEventListener('click', function (e) {
+    if (e.target.closest('[data-addcat]')) { if (addCategory()) renderList(); return; }
+    var del = e.target.closest('[data-delcat]');
+    if (del) {
+      e.stopPropagation();
+      removeCustomCategory(del.getAttribute('data-delcat'));
+      return;
+    }
     var b = e.target.closest('[data-cat]');
     if (!b) return;
     state.category = b.getAttribute('data-cat');
     renderList();
+  });
+
+  // смена категории таблицы: клик по подписи категории на карточке
+  el.list.addEventListener('click', function (e) {
+    var p = e.target.closest('[data-setcat]');
+    if (!p) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var key = p.getAttribute('data-setcat');
+    var d = null;
+    data.forEach(function (x) { if (keyOf(x) === key) d = x; });
+    if (!d) return;
+    var name = window.prompt(
+      'Категория таблицы «' + d.title + '».\nСуществующие: ' + allCategories().join(', ') +
+      '\n\nМожно ввести новое название — категория создастся автоматически.',
+      d.category
+    );
+    setTableCategory(key, name);
   });
 
   // вкладки отделов: выбор запоминается в браузере — отдел открыл вкладку один раз,
