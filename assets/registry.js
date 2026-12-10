@@ -63,7 +63,7 @@
   var customDepts = loadJSON(LS.customDepts, []);
   // ручные назначения отделов таблицам: ключ таблицы -> отдел
   var deptOverrides = loadJSON(LS.deptOverrides, {});
-  // таблицы, скрытые из реестра вручную (только на этом компьютере)
+  // таблицы, скрытые из реестра вручную (локальный кэш серверного списка)
   var hiddenMap = loadJSON(LS.hidden, {});
 
   var snapshot = (window.NR_SNAPSHOT || []).slice();
@@ -562,7 +562,7 @@
           : (isNew ? '<span class="badge-new">NEW</span>' : '');
         var actions = hiddenMode
           ? (isHidden(d) ? '<button class="restore-btn" data-restore="' + esc(keyOf(d)) + '" type="button" title="Вернуть таблицу в реестр">вернуть в реестр</button>' : '')
-          : '<button class="hide-btn" data-hide="' + esc(keyOf(d)) + '" type="button" title="Скрыть из реестра (только на этом компьютере)">скрыть</button>';
+          : '<button class="hide-btn" data-hide="' + esc(keyOf(d)) + '" type="button" title="Скрыть из реестра у всех пользователей">скрыть</button>';
         html += '<li class="table-card' + (hiddenMode ? ' is-problem' : '') + '"><a href="' + esc(d.url) + '" target="_blank" rel="noreferrer">' +
           '<div class="tc-main">' +
           '<div class="tc-title">' + esc(d.title) + badge + '</div>' +
@@ -825,8 +825,16 @@
       .catch(function () {});
   }
 
+  /* Адрес веб-приложения Apps Script, зашитый в сайт: работает на всех
+     компьютерах без ручного подключения. Значение из localStorage
+     (кнопка «Подключить Google Диск») имеет приоритет — для тестов. */
+  var DEFAULT_ENDPOINT = '';
+
   function getEndpoint() {
-    try { return (localStorage.getItem(LS.endpoint) || '').trim(); } catch (e) { return ''; }
+    try {
+      var custom = (localStorage.getItem(LS.endpoint) || '').trim();
+      return custom || DEFAULT_ENDPOINT;
+    } catch (e) { return DEFAULT_ENDPOINT; }
   }
 
   function refreshRegistry() {
