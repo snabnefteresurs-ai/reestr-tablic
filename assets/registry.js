@@ -828,7 +828,7 @@
   /* Адрес веб-приложения Apps Script, зашитый в сайт: работает на всех
      компьютерах без ручного подключения. Значение из localStorage
      (кнопка «Подключить Google Диск») имеет приоритет — для тестов. */
-  var DEFAULT_ENDPOINT = '';
+  var DEFAULT_ENDPOINT = 'https://script.google.com/macros/s/AKfycbzKyg3u2pBEiH00L2gQAaiEC1EDiKTA5a-je9dtr59DzjZJsUiW3Ecnw974wEZIfWz7/exec';
 
   function getEndpoint() {
     try {
