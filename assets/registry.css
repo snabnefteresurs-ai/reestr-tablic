@@ -7,9 +7,69 @@ body {
   background: #fff;
   color: #1B1E23;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  display: flex;
+  align-items: stretch;
 }
 
-.app { min-height: 100dvh; }
+/* ---------- боковые вкладки разделов ---------- */
+.side-tabs {
+  flex: 0 0 216px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  background: #1B1E23;
+  padding: 18px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+}
+.side-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #B9BEC5;
+  font-size: 14px;
+  font-weight: 500;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.side-tab:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+.side-tab.active { background: #FFC712; color: #1B1E23; }
+
+.app { min-height: 100dvh; flex: 1; min-width: 0; }
+
+.tab-page { flex: 1; min-width: 0; }
+.tab-frame {
+  display: block;
+  width: 100%;
+  height: 100vh;
+  border: 0;
+  background: #fff;
+}
+
+@media (max-width: 900px) {
+  body { flex-direction: column; }
+  .side-tabs {
+    flex: none;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    position: static;
+    padding: 8px 10px;
+    overflow-x: auto;
+  }
+  .side-tab { width: auto; }
+  .tab-frame { height: calc(100dvh - 53px); }
+}
 
 .wrap {
   max-width: 72rem;
