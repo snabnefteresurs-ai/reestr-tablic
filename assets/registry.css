@@ -204,12 +204,12 @@ body {
   color: #1B1E23;
 }
 
-/* ---------- выпадающий фильтр назначений ---------- */
+/* ---------- выпадающие списки на карточках (назначение / отдел) ---------- */
 .catbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   margin-top: 12px;
 }
 .catbar-label {
@@ -219,23 +219,31 @@ body {
   text-transform: uppercase;
   color: #8B9095;
 }
-.cat-select {
-  padding: 7px 10px;
+.chips-cat { margin-top: 0; }
+.tc-cat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.mini-select {
+  max-width: 160px;
+  padding: 2px 6px;
   border: 1px solid #E8E9EB;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #fff;
-  font-size: 14px;
+  font-size: 12px;
   color: #1B1E23;
-  max-width: 280px;
+  cursor: pointer;
 }
-.cat-select:focus { outline: none; border-color: #FFC712; }
-.chip.chip-del {
-  border-color: #D9B8B8;
-  color: #8A3A3A;
-  background: #FDF3F3;
-  padding: 0 10px;
+.mini-select:hover { border-color: #FFC712; }
+.mini-select:focus { outline: none; border-color: #FFC712; }
+.mini-dept {
+  color: #2F6FED;
+  border-color: #C9D8F8;
+  background: #F2F6FE;
 }
-.chip.chip-del:hover { background: #C0392B; border-color: #C0392B; color: #fff; }
+.mini-dept:hover, .mini-dept:focus { border-color: #2F6FED; }
 
 /* отдел на карточке таблицы */
 .pill[data-setdept] {

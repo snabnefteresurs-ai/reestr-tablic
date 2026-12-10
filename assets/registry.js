@@ -266,9 +266,7 @@
     onlyMine: $('only-mine'),
     foundCount: $('found-count'),
     deptChips: $('dept-chips'),
-    catSelect: $('cat-select'),
-    catAdd: $('cat-add'),
-    catDel: $('cat-del'),
+    catChips: $('cat-chips'),
     newChip: $('new-chip'),
     problemsChip: $('problems-chip'),
     newDays: $('new-days'),
@@ -448,27 +446,40 @@
     el.deptChips.innerHTML = html;
   }
 
-  /* Фильтр назначений — выпадающий список (+ добавление и удаление своих категорий). */
+  /* Фильтр назначений — кнопки (+ добавление и удаление своих категорий). */
   function renderCatChips() {
     var counts = categoriesOf(data);
 
-    var html = '<option value="Все"' + (state.category === 'Все' ? ' selected' : '') + '>Все назначения</option>';
+    var html = '<button class="chip' + (state.category === 'Все' ? ' active' : '') + '" data-cat="Все">Все</button>';
     allCategories().forEach(function (c) {
       if (!counts[c]) return;
-      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' +
-        esc(c) + ' (' + counts[c] + ')</option>';
+      html += '<button class="chip' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' +
+        esc(c) + '<span class="n">' + counts[c] + '</span></button>';
     });
-    // пустые пользовательские категории — чтобы их можно было выбрать и удалить
+    // пустые пользовательские категории видны с крестиком удаления
     customCats.forEach(function (c) {
       if (counts[c]) return;
-      html += '<option value="' + esc(c) + '"' + (state.category === c ? ' selected' : '') + '>' +
-        esc(c) + ' (0)</option>';
+      html += '<button class="chip chip-custom' + (state.category === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' +
+        esc(c) + '<span class="del" data-delcat="' + esc(c) + '" title="Удалить категорию">×</span></button>';
     });
-    el.catSelect.innerHTML = html;
-    if (el.catSelect.value !== state.category) el.catSelect.value = state.category;
+    html += '<button class="chip chip-add" data-addcat="1" title="Добавить свою категорию">+ Категория</button>';
+    el.catChips.innerHTML = html;
+  }
 
-    // крестик удаления — только для пустой пользовательской категории
-    el.catDel.hidden = !(customCats.indexOf(state.category) >= 0 && !counts[state.category]);
+  /* Выпадающие списки на карточке таблицы: назначение и отдел. */
+  function catOptions(d) {
+    return allCategories().map(function (c) {
+      return '<option value="' + esc(c) + '"' + (c === d.category ? ' selected' : '') + '>' + esc(c) + '</option>';
+    }).join('') + '<option value="__new__">+ новое…</option>';
+  }
+
+  function deptOptions(d) {
+    var cur = deptOf(d);
+    var html = '<option value=""' + (cur ? '' : ' selected') + '>+ отдел</option>';
+    html += allDepartments().map(function (c) {
+      return '<option value="' + esc(c) + '"' + (c === cur ? ' selected' : '') + '>' + esc(c) + '</option>';
+    }).join('');
+    return html + '<option value="__new__">+ новый…</option>';
   }
 
   function renderModeChips() {
@@ -558,9 +569,8 @@
           '<div class="tc-owner">' + ownerLine + '</div>' +
           '</div>' +
           '<div class="tc-cat">' +
-          '<span class="pill" data-setcat="' + esc(keyOf(d)) + '" title="Сменить категорию">' + esc(d.category) + '</span>' +
-          '<span class="pill pill-dept" data-setdept="' + esc(keyOf(d)) + '" title="Сменить отдел">' +
-          (deptOf(d) ? esc(deptOf(d)) : '+ отдел') + '</span>' +
+          '<select class="mini-select" data-setcat="' + esc(keyOf(d)) + '" title="Назначение таблицы">' + catOptions(d) + '</select>' +
+          '<select class="mini-select mini-dept" data-setdept="' + esc(keyOf(d)) + '" title="Отдел таблицы">' + deptOptions(d) + '</select>' +
           '</div>' +
           '<div class="tc-date">' + esc(fmtDate(d.modifiedTs)) + '<div class="tc-rel">' + esc(relTime(d.modifiedTs)) + '</div></div>' +
           '<div class="tc-access">' + (d.canEdit
@@ -837,18 +847,21 @@
     renderList();
   });
 
-  el.catSelect.addEventListener('change', function () {
-    state.category = el.catSelect.value;
+  el.catChips.addEventListener('click', function (e) {
+    if (e.target.closest('[data-addcat]')) { if (addCategory()) renderList(); return; }
+    var del = e.target.closest('[data-delcat]');
+    if (del) {
+      e.stopPropagation();
+      removeCustomCategory(del.getAttribute('data-delcat'));
+      return;
+    }
+    var b = e.target.closest('[data-cat]');
+    if (!b) return;
+    state.category = b.getAttribute('data-cat');
     renderList();
   });
-  el.catAdd.addEventListener('click', function () {
-    if (addCategory()) renderList(); // новая категория появится в списке с (0)
-  });
-  el.catDel.addEventListener('click', function () {
-    removeCustomCategory(state.category);
-  });
 
-  // смена категории или отдела таблицы, скрытие и возврат в реестр
+  // скрытие и возврат таблиц (кнопки на карточках)
   el.list.addEventListener('click', function (e) {
     var hb = e.target.closest('[data-hide]');
     if (hb) {
@@ -862,39 +875,37 @@
       e.preventDefault();
       e.stopPropagation();
       restoreTable(rb.getAttribute('data-restore'));
+    }
+  });
+
+  // выпадающие списки на карточках: назначение и отдел таблицы
+  el.list.addEventListener('change', function (e) {
+    var cs = e.target.closest('[data-setcat]');
+    if (cs) {
+      var val = cs.value;
+      if (val === '__new__') {
+        val = window.prompt('Новая категория (назначение) таблиц:');
+        if (val === null) { renderList(); return; } // отмена — вернуть прежнее значение
+      }
+      setTableCategory(cs.getAttribute('data-setcat'), val);
       return;
     }
-    var p = e.target.closest('[data-setcat]');
-    if (p) {
-      e.preventDefault();
-      e.stopPropagation();
-      var key = p.getAttribute('data-setcat');
-      var d = null;
-      data.forEach(function (x) { if (keyOf(x) === key) d = x; });
-      if (!d) return;
-      var name = window.prompt(
-        'Категория таблицы «' + d.title + '».\nСуществующие: ' + allCategories().join(', ') +
-        '\n\nМожно ввести новое название — категория создастся автоматически.',
-        d.category
-      );
-      setTableCategory(key, name);
-      return;
-    }
-    var dp = e.target.closest('[data-setdept]');
-    if (dp) {
-      e.preventDefault();
-      e.stopPropagation();
-      var dkey = dp.getAttribute('data-setdept');
-      var td = null;
-      data.forEach(function (x) { if (keyOf(x) === dkey) td = x; });
-      if (!td) return;
-      var cur = deptOf(td);
-      var dept = window.prompt(
-        'Отдел для таблицы «' + td.title + '».\nСуществующие: ' + allDepartments().join(', ') +
-        '\n\nМожно ввести новое название — отдел создастся автоматически.',
-        cur || ''
-      );
-      setTableDept(dkey, dept);
+    var ds = e.target.closest('[data-setdept]');
+    if (ds) {
+      var dval = ds.value;
+      var dkey = ds.getAttribute('data-setdept');
+      if (dval === '__new__') {
+        dval = window.prompt('Новый отдел:');
+        if (dval === null) { renderList(); return; }
+        setTableDept(dkey, dval);
+      } else if (dval === '') {
+        // «+ отдел» — снять назначение отдела с таблицы
+        delete deptOverrides[dkey];
+        saveJSON(LS.deptOverrides, deptOverrides);
+        renderList();
+      } else {
+        setTableDept(dkey, dval);
+      }
     }
   });
 
