@@ -912,20 +912,71 @@
     renderList();
   });
 
-  // скрытие и возврат таблиц (кнопки на карточках)
+  // скрытие и возврат таблиц (кнопки на карточках) — только по коду
+  var ADMIN_PIN = '1055';
+  var PIN_SESSION_KEY = 'nr-pin-ok';
+
+  function isPinOk() {
+    try { return sessionStorage.getItem(PIN_SESSION_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  /* Спросить код перед действием. Код спрашивается один раз за сеанс:
+     пока открыта вкладка, повторно не запрашиваем. */
+  function requestPin(then) {
+    if (isPinOk()) { then(); return; }
+    if (document.getElementById('pin-overlay')) return;
+    var ov = document.createElement('div');
+    ov.id = 'pin-overlay';
+    ov.setAttribute('style', 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000;display:flex;align-items:center;justify-content:center;');
+    ov.innerHTML = '<div style="background:#fff;border-radius:12px;padding:22px 24px;width:280px;box-shadow:0 10px 40px rgba(0,0,0,.25);font-family:inherit;">' +
+      '<p style="margin:0 0 12px;font-size:15px;font-weight:600;">Скрытие и возврат таблиц — только для администратора</p>' +
+      '<input type="password" id="pin-input" inputmode="numeric" autocomplete="off" placeholder="код" style="width:100%;padding:10px 12px;font-size:16px;border:1px solid #d0d0d0;border-radius:8px;box-sizing:border-box;">' +
+      '<div id="pin-err" style="display:none;color:#c00;font-size:13px;margin-top:8px;">Неверный код</div>' +
+      '<div style="display:flex;gap:10px;margin-top:14px;">' +
+      '<button type="button" id="pin-ok" style="flex:1;padding:10px;border:none;border-radius:8px;background:#1a1a1a;color:#fff;font-size:14px;cursor:pointer;">Готово</button>' +
+      '<button type="button" id="pin-cancel" style="flex:1;padding:10px;border:1px solid #d0d0d0;border-radius:8px;background:#fff;font-size:14px;cursor:pointer;">Отмена</button>' +
+      '</div></div>';
+    document.body.appendChild(ov);
+    var input = ov.querySelector('#pin-input');
+    setTimeout(function () { input.focus(); }, 50);
+    function close() {
+      ov.remove();
+      document.removeEventListener('keydown', onEsc);
+    }
+    function onEsc(ev) { if (ev.key === 'Escape') close(); }
+    document.addEventListener('keydown', onEsc);
+    function submit() {
+      if (input.value === ADMIN_PIN) {
+        try { sessionStorage.setItem(PIN_SESSION_KEY, '1'); } catch (e) {}
+        close();
+        then();
+      } else {
+        ov.querySelector('#pin-err').style.display = 'block';
+        input.value = '';
+        input.focus();
+      }
+    }
+    ov.querySelector('#pin-ok').addEventListener('click', submit);
+    input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } });
+    ov.querySelector('#pin-cancel').addEventListener('click', close);
+    ov.addEventListener('mousedown', function (ev) { if (ev.target === ov) close(); });
+  }
+
   el.list.addEventListener('click', function (e) {
     var hb = e.target.closest('[data-hide]');
     if (hb) {
       e.preventDefault();
       e.stopPropagation();
-      hideTable(hb.getAttribute('data-hide'));
+      var hideKey = hb.getAttribute('data-hide');
+      requestPin(function () { hideTable(hideKey); });
       return;
     }
     var rb = e.target.closest('[data-restore]');
     if (rb) {
       e.preventDefault();
       e.stopPropagation();
-      restoreTable(rb.getAttribute('data-restore'));
+      var restoreKey = rb.getAttribute('data-restore');
+      requestPin(function () { restoreTable(restoreKey); });
     }
   });
 
