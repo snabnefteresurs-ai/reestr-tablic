@@ -767,20 +767,62 @@
     return { items: merged, added: added, updated: updated, gone: gone };
   }
 
-  /* Скрыть таблицу из реестра (только на этом компьютере). */
+  /* Скрыть таблицу из реестра: сразу в этом браузере + на сервере
+     (чтобы скрылось у всех, кто открыл сайт). */
   function hideTable(key) {
     hiddenMap[key] = 1;
     saveJSON(LS.hidden, hiddenMap);
     renderList();
     statusFromData();
+    syncHide('hide', key);
   }
 
-  /* Вернуть скрытую таблицу в реестр. */
+  /* Вернуть скрытую таблицу в реестр — локально и на сервере. */
   function restoreTable(key) {
     delete hiddenMap[key];
     saveJSON(LS.hidden, hiddenMap);
     renderList();
     statusFromData();
+    syncHide('show', key);
+  }
+
+  /* Отправить hide/show на Apps Script (fire-and-forget). */
+  function syncHide(action, key) {
+    var endpoint = getEndpoint();
+    if (!endpoint || typeof fetch !== 'function') return;
+    try {
+      fetch(endpoint, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: action, key: key })
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  /* Подтянуть с сервера список скрытых таблиц и применить его здесь.
+     Серверный список — главный: скрытие с одного компьютера
+     появляется на всех остальных. */
+  function syncHiddenFromServer() {
+    var endpoint = getEndpoint();
+    if (!endpoint || typeof fetch !== 'function') return;
+    fetch(endpoint + '?action=hidden', { redirect: 'follow', cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (arr) {
+        if (!Array.isArray(arr)) return;
+        // старая версия скрипта отдаёт здесь список таблиц, а не ключи —
+        // такой ответ игнорируем, чтобы не потерять локальные скрытия
+        if (!arr.every(function (k) { return typeof k === 'string' || typeof k === 'number'; })) return;
+        hiddenMap = {};
+        arr.forEach(function (k) { hiddenMap[String(k)] = 1; });
+        saveJSON(LS.hidden, hiddenMap);
+        renderList();
+        statusFromData();
+      })
+      .catch(function () {});
   }
 
   function getEndpoint() {
@@ -817,6 +859,7 @@
 
         renderList();
         statusFromData();
+        syncHiddenFromServer(); // подтянуть скрытые на других компьютерах
 
         var s = dataStats();
         setStatus('Реестр обновлён: ' + s.ok + ' таблиц' +
@@ -1020,6 +1063,8 @@
 
     renderList();
     statusFromData();
+    syncHiddenFromServer(); // если Диск подключён — при открытии страницы
+                            // подтянем таблицы, скрытые на других компьютерах
   }
 
   boot();

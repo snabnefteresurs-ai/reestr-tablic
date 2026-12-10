@@ -21,7 +21,13 @@
  *    «Подключить Google Диск» (под кнопкой «Обновить реестр»).
  */
 
-function doGet() {
+function doGet(e) {
+  // служебный запрос: список ключей скрытых из реестра таблиц
+  var action = e && e.parameter && e.parameter.action;
+  if (action === 'hidden') {
+    return jsonOut(getHidden());
+  }
+
   // 1. все таблицы, видимые аккаунту: «Мой Диск» + все общие диски
   var files = [];
   var pageToken = null;
@@ -87,8 +93,42 @@ function doGet() {
     });
   });
 
+  return jsonOut(items);
+}
+
+/**
+ * Скрытие/возврат таблиц в реестре. Сайт шлёт JSON:
+ *   { "action": "hide" | "show", "key": "<id таблицы>" }
+ * Список скрытых хранится в свойствах скрипта — общий для всех,
+ * кто открыл сайт (в отличие от локальных скрытий в браузере).
+ */
+function doPost(e) {
+  var hidden = getHidden();
+  var map = {};
+  hidden.forEach(function (k) { map[k] = 1; });
+  try {
+    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var key = String(body.key || '');
+    if (key) {
+      if (body.action === 'hide') map[key] = 1;
+      if (body.action === 'show') delete map[key];
+    }
+  } catch (err) {}
+  hidden = Object.keys(map);
+  PropertiesService.getScriptProperties().setProperty('HIDDEN_TABLES', JSON.stringify(hidden));
+  return jsonOut({ ok: true, hidden: hidden });
+}
+
+/** Ключи таблиц, скрытых из реестра. */
+function getHidden() {
+  try {
+    return JSON.parse(PropertiesService.getScriptProperties().getProperty('HIDDEN_TABLES') || '[]');
+  } catch (err) { return []; }
+}
+
+function jsonOut(data) {
   return ContentService
-    .createTextOutput(JSON.stringify(items))
+    .createTextOutput(JSON.stringify(data))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
